@@ -1,4 +1,4 @@
-# MARIMBA THERMOPILE
+# G1421: Marimba Thermopile
 
 A mallet-pitch, thermopile harvest-driven 2D simulation game set inside bronze percussion amphitheaters. Position charged thermopile nodes along metallic marimba rails to harvest thermal energy from cooling embers and power the bronze auxiliary door—while keeping identical charges off the same rail and evading off-beat acoustic dampeners.
 

@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MARIMBA THERMOPILE</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="game-container" class="state-menu">
+    <!-- Main Interactive Canvas (renders atmospheric amphitheater in menu & full simulation in-game) -->
+    <canvas id="game-canvas" aria-label="Marimba Thermopile Percussion Amphitheater"></canvas>
+
+    <!-- Game HUD (visible during active gameplay & pause) -->
+    <header id="game-hud" class="hud hidden" aria-label="Game Heads-Up Display">
+      <div class="hud-group hud-level-card">
+        <div id="hud-level-info" class="level-info">
+          <div class="hud-title-row">
+            <span class="hud-eyebrow">LEVEL <span id="hud-level-num">01</span></span>
+            <span id="hud-network-status" class="network-badge optimal">NETWORK: STANDBY</span>
+          </div>
+          <h2 id="hud-level-name" class="level-name">Introductory Amphitheater</h2>
+          <p id="hud-level-objective" class="level-objective">Harvest heat gradients to power the Auxiliary Door (100 TH)</p>
+        </div>
+      </div>
+
+      <div class="hud-group hud-telemetry">
+        <div class="meter-block" title="Thermal energy delivered to the Auxiliary Door">
+          <div class="meter-header">
+            <span class="meter-label">AUXILIARY DOOR ENERGY</span>
+            <span id="hud-energy-value" class="meter-value">0 / 100 TH</span>
+          </div>
+          <div class="meter-track energy-track">
+            <div id="hud-energy-fill" class="meter-fill energy-fill" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <div class="sub-meters">
+          <div class="mini-meter" title="Rail network stability — drops if identical charges share a rail or dampeners strike">
+            <span class="mini-label">STABILITY</span>
+            <div class="mini-track">
+              <div id="hud-stability-fill" class="mini-fill stability-fill" style="width: 100%;"></div>
+            </div>
+            <span id="hud-stability-value" class="mini-value">100%</span>
+          </div>
+
+          <div class="mini-meter" title="Remaining thermal potential across cooling ember sources">
+            <span class="mini-label">EMBER HEAT</span>
+            <div class="mini-track">
+              <div id="hud-ember-fill" class="mini-fill ember-fill" style="width: 100%;"></div>
+            </div>
+            <span id="hud-ember-value" class="mini-value">100%</span>
+          </div>
+        </div>
+
+        <div id="hud-alert-banner" class="hud-alert hidden" role="status" aria-live="polite">
+          RAIL SHORT DETECTED — SEPARATE IDENTICAL CHARGES
+        </div>
+      </div>
+
+      <div class="hud-group hud-controls">
+        <button id="btn-flip-polarity" class="hud-btn" type="button" title="Invert selected node charge polarity (Space)">Flip Charge</button>
+        <button id="btn-mute" class="hud-btn icon-btn" type="button" title="Toggle Acoustic Audio (M)" aria-label="Toggle Sound">
+          <span id="mute-icon">♪ ON</span>
+        </button>
+        <button id="btn-hud-help" class="hud-btn" type="button" title="View Instructions (H)">Rules</button>
+        <button id="btn-pause" class="hud-btn" type="button" title="Pause Simulation (P / Esc)">Pause</button>
+        <button id="btn-restart" class="hud-btn accent-btn" type="button" title="Instant Restart (R)">Restart</button>
+      </div>
+    </header>
+
+    <!-- Multi-Node Network Status Strip -->
+    <aside id="node-status-strip" class="node-strip hidden" aria-label="Thermopile Node Network Status"></aside>
+
+    <!-- Bottom Keyboard Hint Bar during gameplay -->
+    <footer id="hud-footer" class="hud-footer hidden">
+      <span><strong>Mouse:</strong> Drag nodes along rail slots</span>
+      <span class="sep">|</span>
+      <span><strong>Keys:</strong> <kbd>Tab</kbd> or <kbd>1-6</kbd> select · <kbd>WASD</kbd>/<kbd>Arrows</kbd> move · <kbd>Space</kbd> flip charge · <kbd>P</kbd> pause · <kbd>R</kbd> restart</span>
+    </footer>
+
+    <!-- Main Menu Overlay -->
+    <main id="main-menu" class="overlay-screen" aria-label="Main Menu">
+      <div class="menu-panel">
+        <section id="title-section" class="title-section">
+          <div class="title-crest" aria-hidden="true">
+            <span class="crest-bar"></span>
+            <span class="crest-node pos">+</span>
+            <span class="crest-line"></span>
+            <span class="crest-node neg">&minus;</span>
+            <span class="crest-bar"></span>
+          </div>
+          <p class="subtitle-tag">ACOUSTIC-THERMAL HARVEST SIMULATION</p>
+          <h1 class="game-title">MARIMBA THERMOPILE</h1>
+          <p class="game-tagline">
+            Position charged thermopile nodes along metallic percussion rails to harvest rising ember heat and power the bronze auxiliary door.
+          </p>
+        </section>
+
+        <section class="level-select-section" aria-label="Level Selection">
+          <div class="section-heading">
+            <span>SELECT AMPHITHEATER CHAMBER</span>
+          </div>
+          <div id="level-cards" class="level-cards">
+            <button type="button" class="level-card selected" data-level="0" id="select-level-1">
+              <div class="level-card-header">
+                <span class="level-badge">LEVEL 01</span>
+                <span class="difficulty-tag">INTRODUCTORY</span>
+              </div>
+              <h3>Introductory Amphitheater</h3>
+              <p>1 metallic rail &middot; 2 thermopile nodes. Harvest heat gradients from cooling embers to power the auxiliary door.</p>
+              <div class="level-specs">
+                <span>1 Rail</span>
+                <span>2 Nodes (+ / &minus;)</span>
+                <span>No Dampeners</span>
+              </div>
+            </button>
+
+            <button type="button" class="level-card" data-level="1" id="select-level-2">
+              <div class="level-card-header">
+                <span class="level-badge">LEVEL 02</span>
+                <span class="difficulty-tag advanced">OFF-BEAT HAZARDS</span>
+              </div>
+              <h3>Advanced Percussion Amphitheater</h3>
+              <p>5 metallic rails &middot; 6 thermopile nodes &middot; 180 TH goal. Evade off-beat acoustic dampeners without touching identical charges on any rail.</p>
+              <div class="level-specs">
+                <span>5 Rails</span>
+                <span>6 Nodes (3+ / 3&minus;)</span>
+                <span>4 Hearths &middot; 180 TH</span>
+              </div>
+            </button>
+          </div>
+        </section>
+
+        <div class="menu-actions">
+          <button id="btn-play" class="primary-btn" type="button">
+            <span class="btn-glow"></span>
+            ENTER AMPHITHEATER
+          </button>
+          <button id="btn-how-to-play" class="secondary-btn" type="button">
+            HOW TO PLAY
+          </button>
+          <button id="btn-menu-mute" class="ghost-btn" type="button" title="Toggle Sound (M)">
+            SOUND: ON
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Instructions Panel -->
+    <section id="instructions-panel" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="instructions-title">
+      <div class="modal-card instructions-card">
+        <div class="modal-header">
+          <div>
+            <span class="modal-eyebrow">OPERATOR MANUAL</span>
+            <h2 id="instructions-title">Thermopile Network Protocol</h2>
+          </div>
+          <button id="btn-close-instructions" class="close-btn" type="button" aria-label="Close Instructions">&times;</button>
+        </div>
+
+        <div class="instructions-grid">
+          <div class="instruction-block">
+            <h3>1. Harvest Heat Gradients</h3>
+            <p>
+              Position one thermopile node over a glowing <strong>cooling ember</strong> to heat it while keeping its partner cooler along the rail. Greater temperature difference (&Delta;T) drives faster energy transfer into the <strong>Auxiliary Door</strong>, limited by each ember's remaining heat.
+            </p>
+          </div>
+
+          <div class="instruction-block">
+            <h3>2. Polarity &amp; Rail Synergy</h3>
+            <p>
+              Each node carries a <span class="tag-pos">+ Anode</span> or <span class="tag-neg">&minus; Cathode</span> charge. Pairing one <span class="tag-pos">+</span> and one <span class="tag-neg">&minus;</span> on a rail forms a balanced thermocouple that channels energy cleanly into the door.
+            </p>
+          </div>
+
+          <div class="instruction-block warning-block">
+            <h3>3. Charge-Contact Restriction</h3>
+            <p>
+              <strong>Never let two identical charges</strong> (<span class="tag-pos">+</span> with <span class="tag-pos">+</span>, or <span class="tag-neg">&minus;</span> with <span class="tag-neg">&minus;</span>) share the same horizontal rail! Identical charges on one rail cause a thermal short that halts harvesting and drains <strong>Stability</strong>.
+            </p>
+          </div>
+
+          <div class="instruction-block">
+            <h3>4. Off-Beat Acoustic Dampeners</h3>
+            <p>
+              Level 1 has <strong>no acoustic dampeners</strong> so you can master thermal gradients. In <strong>Level 2 (Advanced Percussion Amphitheater)</strong>, bronze dampeners clamp onto rails on off-beat intervals&mdash;watch the 4-beat timing bar and reposition rapidly!
+            </p>
+          </div>
+        </div>
+
+        <div class="controls-legend">
+          <h3>Controls</h3>
+          <div class="controls-list">
+            <div><span class="ctrl-key">Mouse Drag / Click</span> Move nodes along permitted rail slots</div>
+            <div><span class="ctrl-key">Tab / 1&ndash;6</span> Cycle or pick a specific thermopile node</div>
+            <div><span class="ctrl-key">W A S D / Arrows</span> Move node &nbsp;&bull;&nbsp; <span class="ctrl-key">Space</span> Flip charge</div>
+            <div><span class="ctrl-key">P / Esc</span> Pause simulation &nbsp;&bull;&nbsp; <span class="ctrl-key">R</span> Instant restart</div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-instructions-start" class="primary-btn small-btn" type="button">UNDERSTOOD</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section id="pause-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+      <div class="modal-card compact-card">
+        <span class="modal-eyebrow">SIMULATION SUSPENDED</span>
+        <h2 id="pause-title">Amphitheater Paused</h2>
+        <p class="modal-subtext">Thermal resonance and ember decay are held in stasis.</p>
+        <div class="modal-actions-vertical">
+          <button id="btn-resume" class="primary-btn" type="button">RESUME SIMULATION</button>
+          <button id="btn-pause-restart" class="secondary-btn" type="button">RESTART CHAMBER</button>
+          <button id="btn-pause-menu" class="ghost-btn" type="button">RETURN TO MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Completion Overlay (Win / Lose) -->
+    <section id="completion-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="completion-title">
+      <div id="completion-card" class="modal-card completion-card">
+        <span id="completion-eyebrow" class="modal-eyebrow">CHAMBER REPORT</span>
+        <h2 id="completion-title">Auxiliary Door Powered</h2>
+        <p id="completion-message" class="modal-subtext">
+          Thermal equilibrium achieved. The bronze vault door has unsealed.
+        </p>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">FINAL ENERGY</span>
+            <span id="stat-energy" class="stat-value">100 TH</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">STABILITY</span>
+            <span id="stat-stability" class="stat-value">100%</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">TIME</span>
+            <span id="stat-time" class="stat-value">00:28</span>
+          </div>
+        </div>
+
+        <div class="modal-actions-row">
+          <button id="btn-next-level" class="primary-btn" type="button">CONTINUE TO LEVEL 2</button>
+          <button id="btn-completion-restart" class="secondary-btn" type="button">REPLAY LEVEL 1</button>
+          <button id="btn-completion-menu" class="ghost-btn" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

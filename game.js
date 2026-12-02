@@ -1,0 +1,2450 @@
+/* ==========================================================================
+   MARIMBA THERMOPILE — Core 2D Simulation & Canvas Engine
+   Pure Vanilla JavaScript + HTML5 Canvas API (No External Libraries)
+   ========================================================================== */
+
+(function () {
+  'use strict';
+
+  // --------------------------------------------------------------------------
+  // Constants & Configuration
+  // --------------------------------------------------------------------------
+  const WORLD_W = 1280;
+  const WORLD_H = 720;
+
+  const STAGE = {
+    left: 118,
+    right: 1030,
+    top: 162,
+    bottom: 536,
+    doorX: 1066,
+    doorY: 148,
+    doorW: 172,
+    doorH: 430,
+    hearthY: 596
+  };
+
+  const AMBIENT_TEMP_C = 24;
+  const MAX_NODE_TEMP_C = 260;
+
+  const STATES = {
+    MENU: 'MENU',
+    PLAYING: 'PLAYING',
+    PAUSED: 'PAUSED',
+    WIN: 'WIN',
+    LOSE: 'LOSE'
+  };
+
+  // Marimba pentatonic frequencies (Hz) from bass (bottom rail) to treble (top rail)
+  const RAIL_FREQUENCIES = [220.0, 261.63, 293.66, 329.63, 392.0];
+
+  const LEVELS = [
+    {
+      id: 0,
+      code: '01',
+      name: 'Introductory Amphitheater',
+      objective: 'Harvest heat gradients to power the Auxiliary Door (100 TH)',
+      railCount: 1,
+      colCount: 9,
+      energyTarget: 100,
+      ambientCoolRate: 0.14,
+      stabilityDecayPerShort: 14,
+      stabilityRecovery: 4.5,
+      baseHarvestRate: 4.2,
+      synergyMultiplier: 1.45,
+      hasDampeners: false,
+      dampenerBpm: 0,
+      initialNodes: [
+        { polarity: 1, rail: 0, col: 0 },
+        { polarity: -1, rail: 0, col: 8 }
+      ],
+      hearths: [
+        { col: 2.0, width: 1.35, maxHeat: 65, driftAmp: 0.0, driftSpeed: 0.0, phase: 0.0 },
+        { col: 4.5, width: 1.45, maxHeat: 65, driftAmp: 0.0, driftSpeed: 0.0, phase: 1.2 },
+        { col: 6.5, width: 1.35, maxHeat: 65, driftAmp: 0.0, driftSpeed: 0.0, phase: 2.4 }
+      ]
+    },
+    {
+      id: 1,
+      code: '02',
+      name: 'Advanced Percussion Amphitheater',
+      objective: 'Power Auxiliary Door (180 TH) while evading off-beat dampeners',
+      railCount: 5,
+      colCount: 9,
+      energyTarget: 180,
+      ambientCoolRate: 0.24,
+      stabilityDecayPerShort: 19,
+      stabilityRecovery: 3.2,
+      baseHarvestRate: 3.8,
+      synergyMultiplier: 1.75,
+      hasDampeners: true,
+      dampenerBpm: 76,
+      initialNodes: [
+        { polarity: 1, rail: 0, col: 1 },
+        { polarity: -1, rail: 0, col: 7 },
+        { polarity: 1, rail: 1, col: 3 },
+        { polarity: -1, rail: 2, col: 5 },
+        { polarity: 1, rail: 3, col: 6 },
+        { polarity: -1, rail: 4, col: 2 }
+      ],
+      hearths: [
+        { col: 1.5, width: 1.25, maxHeat: 75, driftAmp: 0.95, driftSpeed: 0.34, phase: 0.0 },
+        { col: 3.6, width: 1.30, maxHeat: 75, driftAmp: 1.15, driftSpeed: 0.29, phase: 1.6 },
+        { col: 5.8, width: 1.30, maxHeat: 75, driftAmp: 1.10, driftSpeed: 0.32, phase: 3.3 },
+        { col: 7.4, width: 1.20, maxHeat: 75, driftAmp: 0.80, driftSpeed: 0.38, phase: 4.9 }
+      ]
+    }
+  ];
+
+  // --------------------------------------------------------------------------
+  // DOM References
+  // --------------------------------------------------------------------------
+  const dom = {
+    container: document.getElementById('game-container'),
+    canvas: document.getElementById('game-canvas'),
+    hud: document.getElementById('game-hud'),
+    hudFooter: document.getElementById('hud-footer'),
+    levelNum: document.getElementById('hud-level-num'),
+    networkStatus: document.getElementById('hud-network-status'),
+    levelName: document.getElementById('hud-level-name'),
+    levelObjective: document.getElementById('hud-level-objective'),
+    nodeStrip: document.getElementById('node-status-strip'),
+    energyFill: document.getElementById('hud-energy-fill'),
+    energyValue: document.getElementById('hud-energy-value'),
+    stabilityFill: document.getElementById('hud-stability-fill'),
+    stabilityValue: document.getElementById('hud-stability-value'),
+    emberFill: document.getElementById('hud-ember-fill'),
+    emberValue: document.getElementById('hud-ember-value'),
+    alertBanner: document.getElementById('hud-alert-banner'),
+    mainMenu: document.getElementById('main-menu'),
+    instructionsPanel: document.getElementById('instructions-panel'),
+    pauseOverlay: document.getElementById('pause-overlay'),
+    completionOverlay: document.getElementById('completion-overlay'),
+    completionCard: document.getElementById('completion-card'),
+    completionEyebrow: document.getElementById('completion-eyebrow'),
+    completionTitle: document.getElementById('completion-title'),
+    completionMessage: document.getElementById('completion-message'),
+    statEnergy: document.getElementById('stat-energy'),
+    statStability: document.getElementById('stat-stability'),
+    statTime: document.getElementById('stat-time'),
+    btnPlay: document.getElementById('btn-play'),
+    btnHowToPlay: document.getElementById('btn-how-to-play'),
+    btnCloseInstructions: document.getElementById('btn-close-instructions'),
+    btnInstructionsStart: document.getElementById('btn-instructions-start'),
+    btnFlipPolarity: document.getElementById('btn-flip-polarity'),
+    btnHudHelp: document.getElementById('btn-hud-help'),
+    btnPause: document.getElementById('btn-pause'),
+    btnRestart: document.getElementById('btn-restart'),
+    btnMute: document.getElementById('btn-mute'),
+    btnMenuMute: document.getElementById('btn-menu-mute'),
+    muteIcon: document.getElementById('mute-icon'),
+    btnResume: document.getElementById('btn-resume'),
+    btnPauseRestart: document.getElementById('btn-pause-restart'),
+    btnPauseMenu: document.getElementById('btn-pause-menu'),
+    btnNextLevel: document.getElementById('btn-next-level'),
+    btnCompletionRestart: document.getElementById('btn-completion-restart'),
+    btnCompletionMenu: document.getElementById('btn-completion-menu'),
+    levelCards: Array.from(document.querySelectorAll('.level-card'))
+  };
+
+  const ctx = dom.canvas.getContext('2d');
+
+  // --------------------------------------------------------------------------
+  // Web Audio Synthesizer (Marimba Chimes, Energy Pulses, Dampener Ticks)
+  // --------------------------------------------------------------------------
+  class AcousticSynth {
+    constructor() {
+      this.ctx = null;
+      this.enabled = true;
+      this.lastShortBuzz = 0;
+      this.lastHarvestChime = 0;
+    }
+
+    unlock() {
+      if (!this.enabled) return;
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+        }
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+
+    toggle() {
+      this.enabled = !this.enabled;
+      if (dom.muteIcon) dom.muteIcon.textContent = this.enabled ? '♪ ON' : '♪ OFF';
+      if (dom.btnMenuMute) dom.btnMenuMute.textContent = this.enabled ? 'SOUND: ON' : 'SOUND: OFF';
+      if (this.enabled) {
+        this.unlock();
+        this.playUiClick();
+      }
+    }
+
+    playUiClick() {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(280, now + 0.045);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    }
+
+    playPolarityFlip() {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.07);
+      gain.gain.setValueAtTime(0.075, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    }
+
+    playHarvestPulse(synergy = false) {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      if (now - this.lastHarvestChime < 0.28) return;
+      this.lastHarvestChime = now;
+
+      const freq = synergy ? 784.0 : 587.33;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.032, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.18);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    }
+
+    playDoorUnlock() {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(280, now + 0.35);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.44);
+    }
+
+    playDefeatTone() {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      [329.63, 261.63, 196.0].forEach((freq, i) => {
+        setTimeout(() => {
+          if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.38);
+        }, i * 110);
+      });
+    }
+
+    playMarimba(railIndex, railCount, gainVal = 0.14, colOffset = 0) {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      const pitchIdx = Math.max(0, Math.min(RAIL_FREQUENCIES.length - 1, railCount - 1 - railIndex));
+      const baseFreq = RAIL_FREQUENCIES[pitchIdx];
+      // For single-rail Level 1, shift pitch subtly by column like marimba bars
+      const freq = railCount === 1 ? baseFreq * Math.pow(2, (colOffset % 5) / 12) : baseFreq;
+
+      const osc = this.ctx.createOscillator();
+      const overtone = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const overGain = this.ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+
+      overtone.type = 'triangle';
+      overtone.frequency.setValueAtTime(freq * 4, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.42);
+
+      overGain.gain.setValueAtTime(gainVal * 0.35, now);
+      overGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.09);
+
+      osc.connect(gain);
+      overtone.connect(overGain);
+      overGain.connect(gain);
+      gain.connect(this.ctx.destination);
+
+      osc.start(now);
+      overtone.start(now);
+      osc.stop(now + 0.45);
+      overtone.stop(now + 0.12);
+    }
+
+    playShortWarning() {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      if (now - this.lastShortBuzz < 0.65) return;
+      this.lastShortBuzz = now;
+
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(118, now);
+      osc.frequency.linearRampToValueAtTime(84, now + 0.18);
+
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+    }
+
+    playDampenerClamp() {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(155, now);
+      osc.frequency.exponentialRampToValueAtTime(62, now + 0.11);
+
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+    }
+
+    playVictoryChord() {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      [0, 1, 2, 4].forEach((idx, i) => {
+        setTimeout(() => {
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(RAIL_FREQUENCIES[idx], now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.85);
+        }, i * 85);
+      });
+    }
+  }
+
+  const audio = new AcousticSynth();
+
+  // --------------------------------------------------------------------------
+  // Simulation State
+  // --------------------------------------------------------------------------
+  const sim = {
+    state: STATES.MENU,
+    selectedLevelIndex: 0,
+    level: LEVELS[0],
+    time: 0,
+    elapsedPlayTime: 0,
+    doorEnergy: 0,
+    doorPulse: 0,
+    doorOpenProgress: 0,
+    stability: 100,
+    emberRemaining: 100,
+    pausedByInstructions: false,
+
+    // Entities
+    nodes: [],
+    hearths: [],
+    rails: [],
+    dampeners: [],
+    dampenerClock: 0,
+    dampenerBeatPhase: 0,
+
+    // Particles
+    embers: [],
+    energyStreams: [],
+    sparks: [],
+    ambientDust: [],
+
+    // Input & Interaction
+    selectedNodeId: 0,
+    draggingNodeId: null,
+    hoveredNodeId: null,
+    pointerWorld: { x: 0, y: 0 },
+    dragOffset: { x: 0, y: 0 },
+
+    // Viewport transform
+    view: {
+      cssW: 1280,
+      cssH: 720,
+      dpr: 1,
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0
+    }
+  };
+
+  // --------------------------------------------------------------------------
+  // Geometry Helpers
+  // --------------------------------------------------------------------------
+  function getRailY(railIndex, railCount) {
+    if (railCount <= 1) return (STAGE.top + STAGE.bottom) * 0.5;
+    const span = STAGE.bottom - STAGE.top;
+    return STAGE.top + (span * railIndex) / (railCount - 1);
+  }
+
+  function getColX(colIndex, colCount) {
+    const pad = 54;
+    const usable = STAGE.right - STAGE.left - pad * 2;
+    return STAGE.left + pad + (usable * colIndex) / (colCount - 1);
+  }
+
+  function snapToGrid(wx, wy, railCount, colCount) {
+    let bestRail = 0;
+    let bestRailDist = Infinity;
+    for (let r = 0; r < railCount; r++) {
+      const ry = getRailY(r, railCount);
+      const d = Math.abs(wy - ry);
+      if (d < bestRailDist) {
+        bestRailDist = d;
+        bestRail = r;
+      }
+    }
+
+    let bestCol = 0;
+    let bestColDist = Infinity;
+    for (let c = 0; c < colCount; c++) {
+      const cx = getColX(c, colCount);
+      const d = Math.abs(wx - cx);
+      if (d < bestColDist) {
+        bestColDist = d;
+        bestCol = c;
+      }
+    }
+
+    return { rail: bestRail, col: bestCol };
+  }
+
+  function screenToWorld(clientX, clientY) {
+    const rect = dom.canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    return {
+      x: (sx - sim.view.offsetX) / sim.view.scale,
+      y: (sy - sim.view.offsetY) / sim.view.scale
+    };
+  }
+
+  function getTemperatureLabel(tempC) {
+    if (tempC >= 165) return 'HOT';
+    if (tempC >= 75) return 'WARM';
+    return 'COOL';
+  }
+
+  // --------------------------------------------------------------------------
+  // Initialization & Level Loading
+  // --------------------------------------------------------------------------
+  function initAmbientBackdrop() {
+    sim.ambientDust = [];
+    for (let i = 0; i < 42; i++) {
+      sim.ambientDust.push({
+        x: Math.random() * WORLD_W,
+        y: Math.random() * WORLD_H,
+        r: 1 + Math.random() * 2.1,
+        vy: -8 - Math.random() * 14,
+        vx: (Math.random() - 0.5) * 6,
+        alpha: 0.15 + Math.random() * 0.45,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+
+    sim.embers = [];
+    for (let i = 0; i < 36; i++) {
+      spawnEmberParticle(true);
+    }
+  }
+
+  function loadLevel(levelIdx) {
+    const cfg = LEVELS[levelIdx] || LEVELS[0];
+    sim.selectedLevelIndex = cfg.id;
+    sim.level = cfg;
+    sim.elapsedPlayTime = 0;
+    sim.doorEnergy = 0;
+    sim.doorPulse = 0;
+    sim.doorOpenProgress = 0;
+    sim.stability = 100;
+    sim.emberRemaining = 100;
+    sim.draggingNodeId = null;
+    sim.hoveredNodeId = null;
+    sim.selectedNodeId = 0;
+    sim.energyStreams = [];
+    sim.sparks = [];
+    sim.dampenerClock = 0;
+    sim.dampenerBeatPhase = 0;
+
+    // Initialize rails
+    sim.rails = [];
+    for (let r = 0; r < cfg.railCount; r++) {
+      sim.rails.push({
+        index: r,
+        y: getRailY(r, cfg.railCount),
+        shorted: false,
+        synergy: false,
+        deltaT: 0,
+        resonanceFlash: 0,
+        harmonicAmp: 0
+      });
+    }
+
+    // Initialize cooling ember hearths with finite available heat
+    sim.hearths = cfg.hearths.map((h, idx) => ({
+      id: idx,
+      baseCol: h.col,
+      currentCol: h.col,
+      x: getColX(h.col, cfg.colCount),
+      widthCols: h.width,
+      widthPx: (h.width / (cfg.colCount - 1)) * (STAGE.right - STAGE.left - 108),
+      driftAmp: h.driftAmp,
+      driftSpeed: h.driftSpeed,
+      phase: h.phase,
+      maxHeat: h.maxHeat,
+      availableHeat: h.maxHeat,
+      intensity: 1.0
+    }));
+
+    // Initialize thermopile nodes with full state properties
+    sim.nodes = cfg.initialNodes.map((n, idx) => {
+      const x = getColX(n.col, cfg.colCount);
+      const y = getRailY(n.rail, cfg.railCount);
+      return {
+        id: idx,
+        label: String(idx + 1),
+        polarity: n.polarity, // +1 (Anode) or -1 (Cathode)
+        rail: n.rail,
+        col: n.col,
+        x,
+        y,
+        targetX: x,
+        targetY: y,
+        radius: cfg.railCount === 1 ? 26 : 23,
+        energy: 0, // Thermal energy harvested via this node
+        temperature: AMBIENT_TEMP_C, // Temperature state in Celsius
+        tempState: 'COOL',
+        harvestRate: 0,
+        inPlume: false,
+        activeHearth: null,
+        shorted: false,
+        dampened: false,
+        pulsePhase: idx * 1.1,
+        emitTimer: 0
+      };
+    });
+
+    // Initialize dampeners ONLY when enabled (never in Level 1)
+    sim.dampeners = [];
+    if (cfg.hasDampeners) {
+      createNextDampenerWave();
+    }
+
+    // Seed ember particles
+    sim.embers = [];
+    for (let i = 0; i < 48; i++) {
+      spawnEmberParticle(true);
+    }
+
+    // Sync HUD labels & build Node Status Strip
+    dom.levelNum.textContent = cfg.code;
+    dom.levelName.textContent = cfg.name;
+    dom.levelObjective.textContent = cfg.objective;
+    buildNodeStatusStrip();
+    updateHUD();
+  }
+
+  function buildNodeStatusStrip() {
+    if (!dom.nodeStrip || !dom.nodeStrip.replaceChildren) return;
+    const chips = sim.nodes.map((node) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'node-chip';
+      btn.dataset.nodeId = String(node.id);
+      btn.addEventListener('click', () => {
+        sim.selectedNodeId = node.id;
+        updateHUD();
+      });
+
+      const polSpan = document.createElement('span');
+      polSpan.className = 'chip-pol';
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'chip-meta';
+
+      btn.appendChild(polSpan);
+      btn.appendChild(metaSpan);
+      node._chipEl = btn;
+      node._chipPol = polSpan;
+      node._chipMeta = metaSpan;
+      return btn;
+    });
+    dom.nodeStrip.replaceChildren(...chips);
+  }
+
+  function getRailChargeConflict(railIndex, polarity, excludeNodeId) {
+    return sim.nodes.find(
+      (n) => n.id !== excludeNodeId && n.rail === railIndex && n.polarity === polarity
+    ) || null;
+  }
+
+  function createNextDampenerWave() {
+    const cfg = sim.level;
+    if (!cfg.hasDampeners) return;
+
+    const count = 2 + (Math.random() < 0.45 ? 1 : 0);
+    const chosen = new Set();
+    const wave = [];
+
+    while (wave.length < count) {
+      const rail = Math.floor(Math.random() * cfg.railCount);
+      const colStart = Math.floor(Math.random() * (cfg.colCount - 1));
+      const key = `${rail}-${colStart}`;
+      if (chosen.has(key)) continue;
+      chosen.add(key);
+
+      const x1 = getColX(colStart, cfg.colCount) - 34;
+      const x2 = getColX(colStart + 1, cfg.colCount) + 34;
+      wave.push({
+        rail,
+        colStart,
+        colEnd: colStart + 1,
+        x: (x1 + x2) * 0.5,
+        w: x2 - x1,
+        y: getRailY(rail, cfg.railCount),
+        state: 'TELEGRAPH',
+        clampAmount: 0
+      });
+    }
+    sim.dampeners = wave;
+  }
+
+  // --------------------------------------------------------------------------
+  // State Transitions & UI Management
+  // --------------------------------------------------------------------------
+  function setGameState(nextState) {
+    sim.state = nextState;
+
+    dom.mainMenu.classList.toggle('hidden', nextState !== STATES.MENU);
+    dom.hud.classList.toggle('hidden', nextState === STATES.MENU);
+    dom.nodeStrip.classList.toggle('hidden', nextState !== STATES.PLAYING);
+    dom.hudFooter.classList.toggle('hidden', nextState !== STATES.PLAYING);
+    dom.pauseOverlay.classList.toggle('hidden', nextState !== STATES.PAUSED);
+
+    const isEnded = nextState === STATES.WIN || nextState === STATES.LOSE;
+    dom.completionOverlay.classList.toggle('hidden', !isEnded);
+  }
+
+  function startSelectedLevel(levelIdx = sim.selectedLevelIndex) {
+    audio.unlock();
+    loadLevel(levelIdx);
+    setGameState(STATES.PLAYING);
+    audio.playMarimba(0, sim.level.railCount, 0.12, 0);
+  }
+
+  function openInstructions(fromGameplay) {
+    if (fromGameplay && sim.state === STATES.PLAYING) {
+      sim.pausedByInstructions = true;
+      sim.state = STATES.PAUSED;
+    } else {
+      sim.pausedByInstructions = false;
+    }
+    dom.instructionsPanel.classList.remove('hidden');
+  }
+
+  function closeInstructions() {
+    dom.instructionsPanel.classList.add('hidden');
+    if (sim.pausedByInstructions) {
+      sim.pausedByInstructions = false;
+      setGameState(STATES.PLAYING);
+    }
+  }
+
+  function finishLevel(won, reasonText) {
+    setGameState(won ? STATES.WIN : STATES.LOSE);
+
+    const mins = Math.floor(sim.elapsedPlayTime / 60);
+    const secs = Math.floor(sim.elapsedPlayTime % 60);
+    const formattedTime = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+    dom.statEnergy.textContent = `${Math.round(sim.doorEnergy)} / ${sim.level.energyTarget} TH`;
+    dom.statStability.textContent = `${Math.max(0, Math.round(sim.stability))}%`;
+    dom.statTime.textContent = formattedTime;
+
+    const lvlNum = Number(sim.level.code);
+    dom.btnCompletionRestart.textContent = `REPLAY LEVEL ${lvlNum}`;
+
+    if (dom.completionCard) {
+      dom.completionCard.classList.toggle('victory-theme', won);
+      dom.completionCard.classList.toggle('defeat-theme', !won);
+    }
+
+    if (won) {
+      dom.completionEyebrow.textContent = `LEVEL ${sim.level.code} COMPLETE`;
+      dom.completionTitle.textContent = `Level ${lvlNum} Completed`;
+      dom.completionMessage.textContent =
+        lvlNum === 1
+          ? 'Heat gradients mastered across the two-node thermopile! The Auxiliary Door is fully powered and unsealed.'
+          : `Thermal equilibrium achieved in ${sim.level.name}. The bronze vault door has unsealed.`;
+      const hasNext = sim.selectedLevelIndex < LEVELS.length - 1;
+      dom.btnNextLevel.classList.toggle('hidden', !hasNext);
+      audio.playDoorUnlock();
+      audio.playVictoryChord();
+    } else {
+      dom.completionEyebrow.textContent = `LEVEL ${sim.level.code} FAILURE`;
+      dom.completionTitle.textContent = 'Thermopile Collapse';
+      dom.completionMessage.textContent = reasonText;
+      dom.btnNextLevel.classList.add('hidden');
+      audio.playDefeatTone();
+    }
+  }
+
+  function updateHUD() {
+    const target = sim.level.energyTarget;
+    const energyClamped = Math.max(0, Math.min(target, sim.doorEnergy));
+    const energyPct = (energyClamped / target) * 100;
+    const stabilityPct = Math.max(0, Math.min(100, sim.stability));
+    const emberPct = Math.max(0, Math.min(100, sim.emberRemaining));
+
+    dom.energyFill.style.width = `${energyPct.toFixed(1)}%`;
+    dom.energyValue.textContent = `${Math.round(energyClamped)} / ${target} TH`;
+
+    dom.stabilityFill.style.width = `${stabilityPct.toFixed(1)}%`;
+    dom.stabilityValue.textContent = `${Math.round(stabilityPct)}%`;
+    dom.stabilityFill.classList.toggle('warning', stabilityPct < 38);
+
+    dom.emberFill.style.width = `${emberPct.toFixed(1)}%`;
+    dom.emberValue.textContent = `${Math.round(emberPct)}%`;
+
+    const shortedRails = sim.rails.filter((r) => r.shorted);
+    const anyShort = shortedRails.length > 0;
+    const anyDampened = sim.nodes.some((n) => n.dampened);
+    const synergyCount = sim.rails.filter((r) => r.synergy).length;
+    const harvestingCount = sim.nodes.filter((n) => n.harvestRate > 0).length;
+
+    if (dom.networkStatus) {
+      dom.networkStatus.className = 'network-badge';
+      if (anyShort) {
+        dom.networkStatus.textContent = 'NETWORK: RAIL SHORT';
+        dom.networkStatus.classList.add('danger');
+      } else if (anyDampened) {
+        dom.networkStatus.textContent = 'NETWORK: DAMPENED';
+        dom.networkStatus.classList.add('danger');
+      } else if (synergyCount > 0 && harvestingCount > 0) {
+        dom.networkStatus.textContent = `NETWORK: SYNERGY ×${synergyCount}`;
+        dom.networkStatus.classList.add('synergy');
+      } else if (harvestingCount > 0) {
+        dom.networkStatus.textContent = `NETWORK: HARVESTING (${harvestingCount})`;
+        dom.networkStatus.classList.add('optimal');
+      } else {
+        dom.networkStatus.textContent = 'NETWORK: STANDBY';
+        dom.networkStatus.classList.add('optimal');
+      }
+    }
+
+    // Update Node Status Strip chips
+    for (const node of sim.nodes) {
+      if (!node._chipEl) continue;
+      const isPos = node.polarity === 1;
+      node._chipEl.classList.toggle('selected', sim.selectedNodeId === node.id);
+      node._chipEl.classList.toggle('shorted', node.shorted);
+      node._chipEl.classList.toggle('dampened', node.dampened);
+      node._chipPol.className = `chip-pol ${isPos ? 'pos' : 'neg'}`;
+      node._chipPol.textContent = `#${node.label}${isPos ? '+' : '−'}`;
+      node._chipMeta.textContent = `R${node.rail + 1}·P${node.col + 1} ${node.energy.toFixed(0)}TH`;
+    }
+
+    if (anyShort) {
+      const railLabels = shortedRails.map((r) => `R${r.index + 1}`).join(', ');
+      dom.alertBanner.textContent =
+        sim.level.railCount === 1
+          ? 'CHARGE-CONTACT SHORT — PRESS SPACE OR FLIP CHARGE SO NODES ARE (+) AND (−)'
+          : `CHARGE-CONTACT SHORT ON ${railLabels} — SEPARATE IDENTICAL CHARGES`;
+      dom.alertBanner.classList.remove('hidden');
+    } else if (anyDampened) {
+      dom.alertBanner.textContent = 'ACOUSTIC DAMPENER CLAMP — REPOSITION NODE IMMEDIATELY';
+      dom.alertBanner.classList.remove('hidden');
+    } else {
+      dom.alertBanner.classList.add('hidden');
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Particle Spawners
+  // --------------------------------------------------------------------------
+  function spawnEmberParticle(randomHeight = false) {
+    const activeHearths = sim.hearths.filter((h) => h.availableHeat > 0.5 || sim.state === STATES.MENU);
+    if (activeHearths.length === 0) return;
+
+    const h = activeHearths[Math.floor(Math.random() * activeHearths.length)];
+    const originX = h.x + (Math.random() - 0.5) * h.widthPx * 0.88;
+    const heatBoost = sim.state === STATES.MENU ? 0.75 : h.intensity;
+
+    const startY = randomHeight
+      ? STAGE.top + Math.random() * (STAGE.hearthY - STAGE.top)
+      : STAGE.hearthY - 6 + Math.random() * 14;
+
+    sim.embers.push({
+      x: originX,
+      y: startY,
+      vx: (Math.random() - 0.5) * 16,
+      vy: -(38 + Math.random() * 50) * (0.45 + 0.55 * heatBoost),
+      size: 1.8 + Math.random() * 3.4,
+      life: randomHeight ? Math.random() : 1.0,
+      maxLife: 1.0,
+      wobblePhase: Math.random() * Math.PI * 2,
+      hueShift: Math.random()
+    });
+  }
+
+  function spawnEnergyParticle(node, railY) {
+    sim.energyStreams.push({
+      x: node.x,
+      y: railY,
+      targetX: STAGE.doorX + 18,
+      vx: 390 + Math.random() * 130,
+      size: 3.6 + Math.random() * 2.4,
+      alpha: 1.0,
+      synergy: sim.rails[node.rail]?.synergy || false
+    });
+  }
+
+  function spawnSpark(x, y, color = '#ff5c47') {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 55 + Math.random() * 140;
+    sim.sparks.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 0.35 + Math.random() * 0.25,
+      maxLife: 0.5,
+      color
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // Node Positioning & Polarity Actions
+  // --------------------------------------------------------------------------
+  function moveNodeTo(node, targetRail, targetCol, playSound = true) {
+    const cfg = sim.level;
+    const clampedRail = Math.max(0, Math.min(cfg.railCount - 1, targetRail));
+    const clampedCol = Math.max(0, Math.min(cfg.colCount - 1, targetCol));
+
+    // Prevent two nodes from occupying the exact same rail slot
+    let finalCol = clampedCol;
+    const occupant = sim.nodes.find(
+      (other) => other.id !== node.id && other.rail === clampedRail && other.col === finalCol
+    );
+
+    if (occupant) {
+      let foundAlt = false;
+      for (let offset = 1; offset < cfg.colCount; offset++) {
+        for (const dir of [1, -1]) {
+          const testCol = clampedCol + offset * dir;
+          if (testCol >= 0 && testCol < cfg.colCount) {
+            const busy = sim.nodes.some(
+              (other) => other.id !== node.id && other.rail === clampedRail && other.col === testCol
+            );
+            if (!busy) {
+              finalCol = testCol;
+              foundAlt = true;
+              break;
+            }
+          }
+        }
+        if (foundAlt) break;
+      }
+    }
+
+    const changed = node.rail !== clampedRail || node.col !== finalCol;
+    node.rail = clampedRail;
+    node.col = finalCol;
+    node.targetX = getColX(finalCol, cfg.colCount);
+    node.targetY = getRailY(clampedRail, cfg.railCount);
+
+    if (changed && playSound) {
+      audio.playMarimba(clampedRail, cfg.railCount, 0.13, finalCol);
+      if (sim.rails[clampedRail]) {
+        sim.rails[clampedRail].resonanceFlash = 1.0;
+      }
+    }
+  }
+
+  function flipSelectedNodePolarity() {
+    if (sim.state !== STATES.PLAYING) return;
+    const node = sim.nodes[sim.selectedNodeId];
+    if (!node) return;
+    node.polarity = node.polarity === 1 ? -1 : 1;
+    audio.playPolarityFlip();
+    if (sim.rails[node.rail]) {
+      sim.rails[node.rail].resonanceFlash = 0.8;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Simulation Update (Delta-Time Driven)
+  // --------------------------------------------------------------------------
+  function update(dt) {
+    sim.time += dt;
+    sim.doorPulse = Math.max(0, sim.doorPulse - dt * 2.5);
+
+    // Ambient dust always drifts gently
+    for (const d of sim.ambientDust) {
+      d.y += d.vy * dt;
+      d.x += (d.vx + Math.sin(sim.time * 0.8 + d.phase) * 5) * dt;
+      if (d.y < -10) {
+        d.y = WORLD_H + 10;
+        d.x = Math.random() * WORLD_W;
+      }
+    }
+
+    updateParticles(dt);
+
+    if (sim.state === STATES.MENU) {
+      if (sim.embers.length < 34 && Math.random() < 0.35) {
+        spawnEmberParticle(false);
+      }
+      if (sim.rails.length > 0 && sim.nodes.length > 0 && Math.random() < 0.045) {
+        const sampleNode = sim.nodes[Math.floor(Math.random() * sim.nodes.length)];
+        const sampleRail = sim.rails[sampleNode.rail];
+        if (sampleRail) spawnEnergyParticle(sampleNode, sampleRail.y);
+      }
+      return;
+    }
+
+    if (sim.state === STATES.WIN) {
+      sim.doorOpenProgress = Math.min(1, sim.doorOpenProgress + dt * 1.45);
+      return;
+    }
+
+    if (sim.state !== STATES.PLAYING) {
+      return;
+    }
+
+    sim.elapsedPlayTime += dt;
+    const cfg = sim.level;
+
+    // 1. Update Cooling Ember Hearths (finite availableHeat + optional drift)
+    let totalHeat = 0;
+    let totalMaxHeat = 0;
+
+    for (const h of sim.hearths) {
+      if (h.driftAmp > 0) {
+        h.currentCol = h.baseCol + Math.sin(sim.time * h.driftSpeed + h.phase) * h.driftAmp;
+        h.currentCol = Math.max(0.4, Math.min(cfg.colCount - 1.4, h.currentCol));
+        h.x = getColX(h.currentCol, cfg.colCount);
+      }
+
+      if (h.availableHeat > 0) {
+        h.availableHeat = Math.max(0, h.availableHeat - cfg.ambientCoolRate * dt);
+      }
+      const heatRatio = h.availableHeat / h.maxHeat;
+      h.intensity = heatRatio > 0 ? (0.25 + 0.75 * heatRatio) * (0.9 + 0.1 * Math.sin(sim.time * 2.5 + h.phase)) : 0;
+
+      totalHeat += h.availableHeat;
+      totalMaxHeat += h.maxHeat;
+    }
+
+    sim.emberRemaining = totalMaxHeat > 0 ? (totalHeat / totalMaxHeat) * 100 : 0;
+
+    if (totalHeat > 1 && sim.embers.length < 50 && Math.random() < 0.7) {
+      spawnEmberParticle(false);
+    }
+
+    // 2. Update Off-Beat Acoustic Dampeners (Level 2 only)
+    if (cfg.hasDampeners) {
+      const beatDuration = 60 / cfg.dampenerBpm;
+      const cycleDuration = beatDuration * 4;
+      sim.dampenerClock += dt;
+      if (sim.dampenerClock >= cycleDuration) {
+        sim.dampenerClock -= cycleDuration;
+        createNextDampenerWave();
+      }
+      const norm = sim.dampenerClock / cycleDuration;
+      sim.dampenerBeatPhase = (sim.dampenerClock % beatDuration) / beatDuration;
+
+      for (const d of sim.dampeners) {
+        if (norm < 0.48) {
+          d.state = 'TELEGRAPH';
+          d.clampAmount = Math.max(0, d.clampAmount - dt * 5);
+        } else if (norm < 0.84) {
+          if (d.state !== 'CLAMPED') {
+            d.state = 'CLAMPED';
+            audio.playDampenerClamp();
+          }
+          d.clampAmount = Math.min(1, d.clampAmount + dt * 11);
+        } else {
+          d.state = 'RELEASE';
+          d.clampAmount = Math.max(0, d.clampAmount - dt * 6);
+        }
+      }
+    }
+
+    // 3. Interpolate node positions & update node thermal states
+    for (const node of sim.nodes) {
+      node.pulsePhase += dt * 3.2;
+      if (sim.draggingNodeId !== node.id) {
+        const lerp = Math.min(1, dt * 16);
+        node.x += (node.targetX - node.x) * lerp;
+        node.y += (node.targetY - node.y) * lerp;
+      }
+      node.shorted = false;
+      node.dampened = false;
+      node.inPlume = false;
+      node.activeHearth = null;
+      node.harvestRate = 0;
+
+      // Detect heat interaction with nearest active cooling ember source
+      let bestOverlap = 0;
+      let bestHearth = null;
+      for (const h of sim.hearths) {
+        if (h.availableHeat <= 0.05) continue;
+        const dist = Math.abs(node.x - h.x);
+        const halfW = h.widthPx * 0.58;
+        if (dist < halfW) {
+          const heatRatio = Math.max(0.2, h.availableHeat / h.maxHeat);
+          const overlap = (1 - (dist / halfW) * 0.4) * heatRatio;
+          if (overlap > bestOverlap) {
+            bestOverlap = overlap;
+            bestHearth = h;
+          }
+        }
+      }
+
+      if (bestHearth && sim.draggingNodeId !== node.id) {
+        node.inPlume = true;
+        node.activeHearth = bestHearth;
+        const targetTemp = AMBIENT_TEMP_C + (MAX_NODE_TEMP_C - AMBIENT_TEMP_C) * Math.min(1, bestOverlap * 1.15);
+        node.temperature += (targetTemp - node.temperature) * Math.min(1, dt * 2.4);
+      } else {
+        node.temperature += (AMBIENT_TEMP_C - node.temperature) * Math.min(1, dt * 1.5);
+      }
+      node.tempState = getTemperatureLabel(node.temperature);
+    }
+
+    // 4. Evaluate Rail Polarity Rules & Heat Gradients
+    let anyRailShorted = false;
+
+    for (const rail of sim.rails) {
+      rail.resonanceFlash = Math.max(0, rail.resonanceFlash - dt * 2.4);
+
+      const railNodes = sim.nodes.filter((n) => n.rail === rail.index && sim.draggingNodeId !== n.id);
+      const posCount = railNodes.filter((n) => n.polarity === 1).length;
+      const negCount = railNodes.filter((n) => n.polarity === -1).length;
+
+      // Charge-contact restriction: two identically charged nodes on the same rail
+      rail.shorted = posCount >= 2 || negCount >= 2;
+      rail.synergy = !rail.shorted && posCount === 1 && negCount === 1;
+
+      if (rail.synergy) {
+        rail.deltaT = Math.abs(railNodes[0].temperature - railNodes[1].temperature);
+      } else if (!rail.shorted && railNodes.length === 1) {
+        rail.deltaT = Math.max(0, railNodes[0].temperature - AMBIENT_TEMP_C);
+      } else {
+        rail.deltaT = 0;
+      }
+
+      if (rail.shorted) {
+        anyRailShorted = true;
+        rail.harmonicAmp = Math.min(1, rail.harmonicAmp + dt * 6);
+        for (const n of railNodes) {
+          if ((n.polarity === 1 && posCount >= 2) || (n.polarity === -1 && negCount >= 2)) {
+            n.shorted = true;
+            if (Math.random() < 0.28) {
+              spawnSpark(n.x + (Math.random() - 0.5) * 26, rail.y + (Math.random() - 0.5) * 14, '#ff5940');
+            }
+          }
+        }
+      } else {
+        rail.harmonicAmp = Math.max(0, rail.harmonicAmp - dt * 4);
+      }
+    }
+
+    // 5. Thermal Energy Harvesting (limited by ember's remaining availableHeat)
+    let totalHarvestedThisFrame = 0;
+    let dampenerHits = 0;
+
+    for (const node of sim.nodes) {
+      if (sim.draggingNodeId === node.id) continue;
+
+      if (cfg.hasDampeners) {
+        for (const d of sim.dampeners) {
+          if (d.state === 'CLAMPED' && d.rail === node.rail && Math.abs(node.x - d.x) <= d.w * 0.52) {
+            node.dampened = true;
+            dampenerHits++;
+            if (Math.random() < 0.22) {
+              spawnSpark(node.x, node.y, '#c48cff');
+            }
+          }
+        }
+      }
+
+      if (node.shorted || node.dampened) continue;
+
+      const railObj = sim.rails[node.rail];
+      if (node.inPlume && node.activeHearth && node.activeHearth.availableHeat > 0) {
+        // Heat-gradient factor: stronger ΔT between paired nodes drives faster transfer
+        const gradientBoost = railObj && railObj.synergy
+          ? 0.65 + 1.15 * Math.min(1, railObj.deltaT / 180)
+          : 0.75;
+        const mult = railObj && railObj.synergy ? cfg.synergyMultiplier : 1.0;
+        const tempFactor = Math.max(0.35, (node.temperature - AMBIENT_TEMP_C) / (MAX_NODE_TEMP_C - AMBIENT_TEMP_C));
+        const desiredRate = cfg.baseHarvestRate * gradientBoost * mult * (0.45 + 0.55 * tempFactor);
+
+        const wanted = desiredRate * dt;
+        const harvested = Math.min(wanted, node.activeHearth.availableHeat);
+
+        if (harvested > 0) {
+          node.activeHearth.availableHeat = Math.max(0, node.activeHearth.availableHeat - harvested);
+          node.energy += harvested;
+          node.harvestRate = harvested / Math.max(0.0001, dt);
+          totalHarvestedThisFrame += harvested;
+
+          node.emitTimer += dt * (railObj && railObj.synergy ? 8.5 : 5.5);
+          if (node.emitTimer >= 1) {
+            node.emitTimer = 0;
+            spawnEnergyParticle(node, railObj.y);
+          }
+        }
+      }
+    }
+
+    // 6. Deliver Harvested Thermal Energy to Auxiliary Door & Update Stability
+    if (totalHarvestedThisFrame > 0) {
+      sim.doorEnergy = Math.min(cfg.energyTarget, sim.doorEnergy + totalHarvestedThisFrame);
+    }
+
+    // Door preview aperture starts subtly unlatching above 75% charge
+    const chargeRatio = sim.doorEnergy / cfg.energyTarget;
+    if (chargeRatio > 0.75) {
+      sim.doorOpenProgress = Math.max(sim.doorOpenProgress, ((chargeRatio - 0.75) / 0.25) * 0.14);
+    }
+
+    if (anyRailShorted) {
+      const shortedRails = sim.rails.filter((r) => r.shorted).length;
+      sim.stability = Math.max(0, sim.stability - cfg.stabilityDecayPerShort * shortedRails * dt);
+      audio.playShortWarning();
+    } else if (dampenerHits > 0) {
+      sim.stability = Math.max(0, sim.stability - 12 * dampenerHits * dt);
+    } else {
+      sim.stability = Math.min(100, sim.stability + cfg.stabilityRecovery * dt);
+    }
+
+    // 7. Win / Lose Evaluation
+    updateHUD();
+
+    if (sim.doorEnergy >= cfg.energyTarget) {
+      sim.doorEnergy = cfg.energyTarget;
+      updateHUD();
+      finishLevel(true, '');
+      return;
+    }
+
+    if (sim.stability <= 0) {
+      sim.stability = 0;
+      updateHUD();
+      const shortCause = sim.rails.some((r) => r.shorted);
+      finishLevel(
+        false,
+        shortCause
+          ? 'System stability collapsed from a charge-contact short. Never let identical charges (+/+ or −/−) share the same rail!'
+          : 'System stability collapsed under repeated acoustic dampener clamps. Reposition nodes before the off-beat strike!'
+      );
+      return;
+    }
+
+    if (totalHeat <= 0.01 && sim.doorEnergy < cfg.energyTarget) {
+      sim.emberRemaining = 0;
+      updateHUD();
+      finishLevel(
+        false,
+        `All cooling ember sources exhausted their heat before the Auxiliary Door reached ${cfg.energyTarget} TH.`
+      );
+    }
+  }
+
+  function updateParticles(dt) {
+    for (let i = sim.embers.length - 1; i >= 0; i--) {
+      const e = sim.embers[i];
+      e.y += e.vy * dt;
+      e.x += (e.vx + Math.sin(sim.time * 3.5 + e.wobblePhase) * 14) * dt;
+      e.life -= dt * 0.22;
+      if (e.life <= 0 || e.y < STAGE.top - 45) {
+        sim.embers.splice(i, 1);
+      }
+    }
+
+    for (let i = sim.energyStreams.length - 1; i >= 0; i--) {
+      const p = sim.energyStreams[i];
+      p.x += p.vx * dt;
+      if (p.x >= p.targetX) {
+        sim.doorPulse = 1.0;
+        if (sim.state === STATES.PLAYING) {
+          audio.playHarvestPulse(p.synergy);
+          spawnSpark(p.targetX, p.y, '#ffe285');
+        }
+        sim.energyStreams.splice(i, 1);
+      }
+    }
+
+    for (let i = sim.sparks.length - 1; i >= 0; i--) {
+      const s = sim.sparks[i];
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vy += 180 * dt;
+      s.life -= dt;
+      if (s.life <= 0) {
+        sim.sparks.splice(i, 1);
+      }
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Canvas Rendering Pipeline
+  // --------------------------------------------------------------------------
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssW = dom.container.clientWidth || window.innerWidth;
+    const cssH = dom.container.clientHeight || window.innerHeight;
+
+    dom.canvas.width = Math.round(cssW * dpr);
+    dom.canvas.height = Math.round(cssH * dpr);
+
+    const scale = Math.min(cssW / WORLD_W, cssH / WORLD_H);
+    const offsetX = (cssW - WORLD_W * scale) * 0.5;
+    const offsetY = (cssH - WORLD_H * scale) * 0.5;
+
+    sim.view = { cssW, cssH, dpr, scale, offsetX, offsetY };
+  }
+
+  function render() {
+    const { cssW, cssH, dpr, scale, offsetX, offsetY } = sim.view;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // 1. Full-bleed dark cinematic void backdrop
+    const bgGrad = ctx.createRadialGradient(
+      cssW * 0.5,
+      cssH * 0.55,
+      40,
+      cssW * 0.5,
+      cssH * 0.5,
+      Math.max(cssW, cssH) * 0.78
+    );
+    bgGrad.addColorStop(0, '#221517');
+    bgGrad.addColorStop(0.55, '#110b0e');
+    bgGrad.addColorStop(1, '#060407');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    // 2. Transform into normalized 1280x720 world coordinates
+    ctx.translate(offsetX, offsetY);
+    ctx.scale(scale, scale);
+
+    renderAmphitheaterArchitecture();
+    renderEmberHearthsAndPlumes();
+    renderMarimbaResonatorPipes();
+    renderMetallicRails();
+    renderEmberParticles();
+    renderEnergyStreams();
+    renderDragPreview();
+    renderThermopileNodes();
+    renderDampeners();
+    renderSparks();
+    renderAuxiliaryDoor();
+    renderBeatIndicator();
+
+    ctx.restore();
+  }
+
+  function renderAmphitheaterArchitecture() {
+    ctx.save();
+    // Arched acoustic hall tiers & radial ribs in deep background
+    for (let tier = 0; tier < 4; tier++) {
+      const rx = 560 - tier * 85;
+      const ry = 270 - tier * 42;
+      ctx.beginPath();
+      ctx.ellipse(585, 440, rx, ry, 0, Math.PI, Math.PI * 2);
+      ctx.strokeStyle = `rgba(176, 108, 52, ${0.09 + tier * 0.035})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    for (let rib = 0; rib <= 6; rib++) {
+      const angle = Math.PI + (Math.PI * rib) / 6;
+      ctx.beginPath();
+      ctx.moveTo(585 + Math.cos(angle) * 305, 440 + Math.sin(angle) * 144);
+      ctx.lineTo(585 + Math.cos(angle) * 560, 440 + Math.sin(angle) * 270);
+      ctx.strokeStyle = 'rgba(176, 108, 52, 0.075)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    const beamX = [280, 560, 840];
+    for (let i = 0; i < beamX.length; i++) {
+      const x = beamX[i];
+      const beamGrad = ctx.createLinearGradient(x, 40, x, 640);
+      beamGrad.addColorStop(0, 'rgba(255, 186, 92, 0.08)');
+      beamGrad.addColorStop(0.55, 'rgba(255, 130, 52, 0.03)');
+      beamGrad.addColorStop(1, 'rgba(255, 90, 20, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(x - 46, 0);
+      ctx.lineTo(x + 46, 0);
+      ctx.lineTo(x + 175, 650);
+      ctx.lineTo(x - 175, 650);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    const topBound = sim.level.railCount === 1 ? getRailY(0, 1) - 64 : STAGE.top - 30;
+    const botBound = sim.level.railCount === 1 ? getRailY(0, 1) + 64 : STAGE.bottom + 34;
+
+    // Left Bronze Acoustic Pylon
+    const pylonGrad = ctx.createLinearGradient(STAGE.left - 34, 0, STAGE.left + 8, 0);
+    pylonGrad.addColorStop(0, '#2a1a12');
+    pylonGrad.addColorStop(0.5, '#694022');
+    pylonGrad.addColorStop(1, '#331f14');
+    ctx.fillStyle = pylonGrad;
+    ctx.strokeStyle = 'rgba(214, 143, 74, 0.45)';
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, STAGE.left - 28, topBound, 32, botBound - topBound, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Right Conduit Bus Frame feeding into the Auxiliary Door
+    const busGrad = ctx.createLinearGradient(STAGE.right - 6, 0, STAGE.right + 28, 0);
+    busGrad.addColorStop(0, '#362116');
+    busGrad.addColorStop(0.5, '#7c4c29');
+    busGrad.addColorStop(1, '#2b1911');
+    ctx.fillStyle = busGrad;
+    roundRect(ctx, STAGE.right - 4, topBound, 32, botBound - topBound, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bronze rivets along left pylon & right bus frame
+    ctx.fillStyle = '#d99a56';
+    for (let ry = topBound + 14; ry <= botBound - 14; ry += 32) {
+      ctx.beginPath();
+      ctx.arc(STAGE.left - 12, ry, 2.2, 0, Math.PI * 2);
+      ctx.arc(STAGE.right + 12, ry, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Conduit cable connecting rail bus to Auxiliary Door
+    const busMidY = (topBound + botBound) * 0.5;
+    ctx.strokeStyle = sim.doorEnergy > 0 ? 'rgba(255, 204, 96, 0.7)' : 'rgba(184, 115, 51, 0.45)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(STAGE.right + 26, busMidY);
+    ctx.lineTo(STAGE.doorX, busMidY);
+    ctx.stroke();
+
+    // Amphitheater stone-bronze floor deck
+    const floorGrad = ctx.createLinearGradient(0, STAGE.hearthY - 12, 0, WORLD_H);
+    floorGrad.addColorStop(0, '#1e1414');
+    floorGrad.addColorStop(0.3, '#130c0e');
+    floorGrad.addColorStop(1, '#090608');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, STAGE.hearthY - 6, WORLD_W, WORLD_H - STAGE.hearthY + 6);
+
+    ctx.strokeStyle = 'rgba(205, 133, 63, 0.32)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(60, STAGE.hearthY - 6);
+    ctx.lineTo(WORLD_W - 40, STAGE.hearthY - 6);
+    ctx.stroke();
+
+    for (const d of sim.ambientDust) {
+      ctx.fillStyle = `rgba(255, 210, 135, ${d.alpha})`;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function renderEmberHearthsAndPlumes() {
+    ctx.save();
+    const plumeTop = sim.level.railCount === 1 ? getRailY(0, 1) - 70 : STAGE.top - 36;
+
+    for (const h of sim.hearths) {
+      const intensity = sim.state === STATES.MENU ? 0.72 : h.intensity;
+      const heatRatio = sim.state === STATES.MENU ? 1 : h.availableHeat / h.maxHeat;
+
+      if (intensity > 0.02) {
+        const plumeGrad = ctx.createLinearGradient(h.x, STAGE.hearthY, h.x, plumeTop);
+        plumeGrad.addColorStop(0, `rgba(255, 98, 28, ${0.34 * intensity})`);
+        plumeGrad.addColorStop(0.5, `rgba(255, 132, 42, ${0.18 * intensity})`);
+        plumeGrad.addColorStop(1, 'rgba(255, 175, 65, 0)');
+
+        ctx.fillStyle = plumeGrad;
+        ctx.beginPath();
+        ctx.moveTo(h.x - h.widthPx * 0.56, STAGE.hearthY);
+        ctx.lineTo(h.x + h.widthPx * 0.56, STAGE.hearthY);
+        ctx.lineTo(h.x + h.widthPx * 0.42, plumeTop);
+        ctx.lineTo(h.x - h.widthPx * 0.42, plumeTop);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Hearth brazier basin
+      const basinW = h.widthPx * 0.92;
+      const basinX = h.x - basinW * 0.5;
+      const basinY = STAGE.hearthY - 4;
+
+      ctx.fillStyle = heatRatio > 0 ? '#291712' : '#191415';
+      ctx.strokeStyle = heatRatio > 0 ? 'rgba(205, 120, 56, 0.58)' : 'rgba(110, 95, 88, 0.35)';
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, basinX, basinY, basinW, 24, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      if (intensity > 0.02) {
+        const glowGrad = ctx.createRadialGradient(h.x, basinY + 8, 6, h.x, basinY + 8, basinW * 0.54);
+        glowGrad.addColorStop(0, `rgba(255, 212, 110, ${0.9 * intensity})`);
+        glowGrad.addColorStop(0.45, `rgba(255, 96, 26, ${0.72 * intensity})`);
+        glowGrad.addColorStop(1, 'rgba(180, 32, 6, 0)');
+        ctx.fillStyle = glowGrad;
+        ctx.beginPath();
+        ctx.ellipse(h.x, basinY + 8, basinW * 0.48, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Per-ember remaining heat readout & mini bar
+      if (sim.state !== STATES.MENU) {
+        const barW = basinW * 0.72;
+        const barX = h.x - barW * 0.5;
+        const barY = basinY + 30;
+        ctx.fillStyle = 'rgba(12, 9, 10, 0.85)';
+        roundRect(ctx, barX, barY, barW, 6, 3);
+        ctx.fill();
+
+        if (heatRatio > 0) {
+          ctx.fillStyle = heatRatio > 0.3 ? '#ff7b29' : '#d64526';
+          roundRect(ctx, barX, barY, barW * heatRatio, 6, 3);
+          ctx.fill();
+        }
+
+        ctx.font = '700 10px Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = heatRatio > 0 ? '#f0be8d' : '#7b6b63';
+        ctx.fillText(
+          heatRatio > 0 ? `EMBER ${Math.ceil(h.availableHeat)} TH` : 'COOLED ASH',
+          h.x,
+          barY + 18
+        );
+      }
+    }
+    ctx.restore();
+  }
+
+  function renderMarimbaResonatorPipes() {
+    const colCount = sim.level.colCount;
+    const pipeTop = sim.level.railCount === 1 ? getRailY(0, 1) + 64 : STAGE.bottom + 24;
+    ctx.save();
+
+    for (let c = 0; c < colCount; c++) {
+      const cx = getColX(c, colCount);
+      const maxLen = Math.max(46, STAGE.hearthY - pipeTop - 16);
+      const pipeLen = Math.min(maxLen, 118 - c * 7);
+      const pipeW = 24;
+
+      const harvestingHere = sim.nodes.some((n) => n.col === c && n.inPlume && !n.shorted && n.harvestRate > 0);
+
+      const pipeGrad = ctx.createLinearGradient(cx - pipeW * 0.5, 0, cx + pipeW * 0.5, 0);
+      pipeGrad.addColorStop(0, '#3a2214');
+      pipeGrad.addColorStop(0.35, harvestingHere ? '#d68942' : '#9c5d30');
+      pipeGrad.addColorStop(0.7, '#64381b');
+      pipeGrad.addColorStop(1, '#26150c');
+
+      ctx.fillStyle = pipeGrad;
+      ctx.strokeStyle = harvestingHere ? 'rgba(255, 209, 102, 0.72)' : 'rgba(184, 115, 51, 0.4)';
+      ctx.lineWidth = 1.2;
+
+      roundRect(ctx, cx - pipeW * 0.5, pipeTop, pipeW, pipeLen, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#c88743';
+      ctx.fillRect(cx - pipeW * 0.5 - 2, pipeTop + 8, pipeW + 4, 4);
+      ctx.fillRect(cx - pipeW * 0.5 - 1, pipeTop + pipeLen - 12, pipeW + 2, 4);
+    }
+    ctx.restore();
+  }
+
+  function renderMetallicRails() {
+    const cfg = sim.level;
+    ctx.save();
+
+    for (const rail of sim.rails) {
+      const y = rail.y;
+      const w = STAGE.right - STAGE.left;
+
+      if (rail.shorted) {
+        const pulse = 0.25 + 0.2 * Math.sin(sim.time * 16);
+        ctx.fillStyle = `rgba(255, 58, 48, ${pulse})`;
+        ctx.fillRect(STAGE.left, y - 18, w, 36);
+      } else if (rail.synergy) {
+        ctx.fillStyle = 'rgba(255, 209, 102, 0.11)';
+        ctx.fillRect(STAGE.left, y - 14, w, 28);
+      }
+
+      const railGrad = ctx.createLinearGradient(0, y - 6, 0, y + 6);
+      if (rail.shorted) {
+        railGrad.addColorStop(0, '#ff8f7a');
+        railGrad.addColorStop(0.5, '#a82a24');
+        railGrad.addColorStop(1, '#4f1212');
+      } else {
+        railGrad.addColorStop(0, '#d8ccb8');
+        railGrad.addColorStop(0.35, '#8e8273');
+        railGrad.addColorStop(0.75, '#4b433b');
+        railGrad.addColorStop(1, '#2a2420');
+      }
+
+      ctx.fillStyle = railGrad;
+      ctx.fillRect(STAGE.left, y - 5, w, 10);
+
+      ctx.strokeStyle = rail.synergy
+        ? 'rgba(255, 224, 128, 0.85)'
+        : rail.shorted
+          ? 'rgba(255, 110, 90, 0.9)'
+          : `rgba(255, 210, 145, ${0.24 + rail.resonanceFlash * 0.55})`;
+      ctx.lineWidth = rail.synergy ? 2.2 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(STAGE.left, y);
+      ctx.lineTo(STAGE.right, y);
+      ctx.stroke();
+
+      // Permitted rail position stations
+      for (let c = 0; c < cfg.colCount; c++) {
+        const cx = getColX(c, cfg.colCount);
+        ctx.fillStyle = 'rgba(255, 224, 172, 0.35)';
+        ctx.beginPath();
+        ctx.arc(cx, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (cfg.railCount === 1 && sim.state === STATES.PLAYING) {
+          ctx.fillStyle = 'rgba(183, 166, 149, 0.55)';
+          ctx.font = '600 10px Consolas, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`P${c + 1}`, cx, y + 20);
+        }
+      }
+
+      // Heat-gradient thermal bridge between opposite-charge nodes
+      if (rail.synergy) {
+        const pair = sim.nodes.filter((n) => n.rail === rail.index && sim.draggingNodeId !== n.id);
+        if (pair.length === 2) {
+          const x1 = Math.min(pair[0].x, pair[1].x);
+          const x2 = Math.max(pair[0].x, pair[1].x);
+          const gradIntensity = Math.min(1, rail.deltaT / 150);
+          ctx.strokeStyle = `rgba(255, 225, 125, ${0.35 + 0.55 * gradIntensity})`;
+          ctx.lineWidth = 2 + gradIntensity * 1.5;
+          ctx.beginPath();
+          for (let px = x1; px <= x2; px += 6) {
+            const t = (px - x1) / Math.max(1, x2 - x1);
+            const wave = Math.sin(t * Math.PI * 4 + sim.time * 10) * (3 + 5 * gradIntensity) * Math.sin(t * Math.PI);
+            if (px === x1) ctx.moveTo(px, y + wave);
+            else ctx.lineTo(px, y + wave);
+          }
+          ctx.stroke();
+
+          if (cfg.railCount === 1 && sim.state === STATES.PLAYING && rail.deltaT >= 25) {
+            ctx.fillStyle = '#ffe08a';
+            ctx.font = '700 11px Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(`GRADIENT ΔT ${Math.round(rail.deltaT)}°C`, (x1 + x2) * 0.5, y - 24);
+          }
+        }
+      }
+
+      // Short-circuit lightning arc between identical nodes
+      if (rail.shorted) {
+        const pair = sim.nodes.filter((n) => n.rail === rail.index && n.shorted);
+        if (pair.length >= 2) {
+          const x1 = Math.min(pair[0].x, pair[1].x);
+          const x2 = Math.max(pair[0].x, pair[1].x);
+          ctx.strokeStyle = '#ff6b57';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(x1, y);
+          const steps = 8;
+          for (let s = 1; s < steps; s++) {
+            const sx = x1 + ((x2 - x1) * s) / steps;
+            const sy = y + (Math.random() - 0.5) * 18;
+            ctx.lineTo(sx, sy);
+          }
+          ctx.lineTo(x2, y);
+          ctx.stroke();
+        }
+      }
+
+      ctx.fillStyle = 'rgba(222, 186, 138, 0.72)';
+      ctx.font = '600 11px Consolas, monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`R${rail.index + 1}`, STAGE.left - 34, y);
+    }
+
+    ctx.restore();
+  }
+
+  function renderEmberParticles() {
+    ctx.save();
+    for (const e of sim.embers) {
+      const alpha = Math.max(0, Math.min(1, e.life));
+      const g = Math.round(90 + e.hueShift * 110);
+      ctx.fillStyle = `rgba(255, ${g}, 24, ${alpha * 0.85})`;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.size * (0.6 + alpha * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function renderEnergyStreams() {
+    ctx.save();
+    for (const p of sim.energyStreams) {
+      const grad = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.size * 2.8);
+      grad.addColorStop(0, '#fff7cf');
+      grad.addColorStop(0.45, p.synergy ? '#ffd166' : '#ffaa3b');
+      grad.addColorStop(1, 'rgba(255, 175, 45, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255, 224, 130, 0.72)';
+      ctx.lineWidth = p.synergy ? 2.6 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 22, p.y);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function renderThermopileNodes() {
+    ctx.save();
+    for (const node of sim.nodes) {
+      const isSelected = sim.state === STATES.PLAYING && sim.selectedNodeId === node.id;
+      const isHovered = sim.hoveredNodeId === node.id;
+      const isDragging = sim.draggingNodeId === node.id;
+      const isPos = node.polarity === 1;
+      const tempNorm = Math.min(1, Math.max(0, (node.temperature - AMBIENT_TEMP_C) / (MAX_NODE_TEMP_C - AMBIENT_TEMP_C)));
+
+      const scaleBoost = isDragging ? 1.12 : isHovered ? 1.05 : 1.0;
+      const r = node.radius * scaleBoost;
+
+      // Thermal glow halo proportional to node temperature & active harvest
+      if (tempNorm > 0.12 && !node.shorted && !node.dampened) {
+        const pulse = 1 + 0.12 * Math.sin(node.pulsePhase * 2);
+        const halo = ctx.createRadialGradient(node.x, node.y, r * 0.5, node.x, node.y, r * (1.5 + tempNorm * 0.6) * pulse);
+        halo.addColorStop(0, `rgba(255, 196, 82, ${0.22 + tempNorm * 0.4})`);
+        halo.addColorStop(1, 'rgba(255, 130, 35, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, r * (1.5 + tempNorm * 0.6) * pulse, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (isSelected) {
+        ctx.strokeStyle = 'rgba(255, 232, 160, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, r + 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Outer bronze-copper metallic housing
+      const shellGrad = ctx.createRadialGradient(node.x - 6, node.y - 6, 3, node.x, node.y, r);
+      if (node.shorted) {
+        shellGrad.addColorStop(0, '#ff8270');
+        shellGrad.addColorStop(0.65, '#99221d');
+        shellGrad.addColorStop(1, '#3d0e0d');
+      } else if (isPos) {
+        shellGrad.addColorStop(0, '#ffe399');
+        shellGrad.addColorStop(0.55, '#d67428');
+        shellGrad.addColorStop(1, '#5c2b12');
+      } else {
+        shellGrad.addColorStop(0, '#b5f3ff');
+        shellGrad.addColorStop(0.55, '#2b8da3');
+        shellGrad.addColorStop(1, '#163c47');
+      }
+
+      ctx.fillStyle = shellGrad;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = node.shorted ? '#ff6b57' : isPos ? '#ffd166' : '#7ce5f7';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // Temperature arc ring around outer rim
+      if (tempNorm > 0.02) {
+        ctx.strokeStyle = tempNorm > 0.6 ? '#ff6b2b' : '#ffd166';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, r + 3.5, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * tempNorm);
+        ctx.stroke();
+      }
+
+      // Inner dark core plate for crisp polarity glyph
+      ctx.fillStyle = 'rgba(14, 10, 13, 0.74)';
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = node.shorted ? '#ffb4a8' : isPos ? '#ffd166' : '#85ebff';
+      ctx.font = '800 22px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isPos ? '+' : '−', node.x, node.y + 1);
+
+      if (sim.state === STATES.PLAYING) {
+        // Node index badge
+        ctx.fillStyle = '#1b1315';
+        ctx.strokeStyle = 'rgba(205, 133, 63, 0.65)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(node.x + r * 0.74, node.y - r * 0.74, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#f4e6d2';
+        ctx.font = '700 10px Consolas, monospace';
+        ctx.fillText(node.label, node.x + r * 0.74, node.y - r * 0.74 + 0.5);
+
+        // Node Telemetry Pill (Temperature State & Harvested Energy Value)
+        // Shown cleanly above every node in Level 1, or above selected/hovered/active/alerted nodes in Level 2
+        if (sim.level.railCount === 1 || isSelected || isHovered || node.inPlume || node.shorted || node.dampened) {
+          const pillW = 114;
+          const pillH = 28;
+          const pillX = node.x - pillW * 0.5;
+          const pillY = node.y - r - 40;
+
+          ctx.fillStyle = 'rgba(15, 11, 14, 0.92)';
+          ctx.strokeStyle = node.shorted
+            ? 'rgba(255, 92, 74, 0.9)'
+            : node.dampened
+              ? 'rgba(196, 140, 255, 0.9)'
+              : isSelected
+                ? 'rgba(255, 209, 102, 0.8)'
+                : 'rgba(205, 133, 63, 0.42)';
+          ctx.lineWidth = 1;
+          roundRect(ctx, pillX, pillY, pillW, pillH, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.font = '700 10px Consolas, monospace';
+          ctx.textAlign = 'center';
+          if (node.shorted) {
+            ctx.fillStyle = '#ff8a7a';
+            ctx.fillText('SHORTED · MOVE!', node.x, pillY + 9);
+          } else if (node.dampened) {
+            ctx.fillStyle = '#d7a8ff';
+            ctx.fillText('DAMPENED · MUTED', node.x, pillY + 9);
+          } else {
+            ctx.fillStyle = tempNorm > 0.6 ? '#ff9654' : tempNorm > 0.2 ? '#ffd166' : '#8fd8e8';
+            ctx.fillText(`${Math.round(node.temperature)}°C ${node.tempState}`, node.x, pillY + 9);
+          }
+
+          ctx.fillStyle = '#f4ece1';
+          ctx.fillText(`${node.energy.toFixed(1)} TH · R${node.rail + 1}P${node.col + 1}`, node.x, pillY + 21);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  function renderDragPreview() {
+    if (sim.state !== STATES.PLAYING || sim.draggingNodeId === null) return;
+    const node = sim.nodes[sim.draggingNodeId];
+    if (!node) return;
+
+    const slot = snapToGrid(node.x, node.y, sim.level.railCount, sim.level.colCount);
+    const sx = getColX(slot.col, sim.level.colCount);
+    const sy = getRailY(slot.rail, sim.level.railCount);
+    const conflictNode = getRailChargeConflict(slot.rail, node.polarity, node.id);
+
+    ctx.save();
+    if (conflictNode) {
+      // Highlight target slot & existing conflicting node on that rail
+      ctx.strokeStyle = '#ff5947';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(sx, sy, node.radius + 9, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(conflictNode.x, conflictNode.y, conflictNode.radius + 11, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = 'rgba(130, 18, 18, 0.92)';
+      roundRect(ctx, sx - 74, sy + 30, 148, 20, 5);
+      ctx.fill();
+      ctx.fillStyle = '#ffd2cc';
+      ctx.font = '700 10px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`CONFLICT: SAME (${node.polarity === 1 ? '+' : '−'})`, sx, sy + 43);
+    } else {
+      ctx.strokeStyle = node.polarity === 1 ? 'rgba(255, 209, 102, 0.85)' : 'rgba(124, 229, 247, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(sx, sy, node.radius + 7, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  function renderDampeners() {
+    if (!sim.level.hasDampeners || sim.state === STATES.MENU) return;
+
+    const beatDuration = 60 / sim.level.dampenerBpm;
+    const cycleDuration = beatDuration * 4;
+    const norm = sim.dampenerClock / Math.max(0.001, cycleDuration);
+    const telegraphProgress = Math.min(1, norm / 0.48);
+
+    ctx.save();
+    for (const d of sim.dampeners) {
+      const halfW = d.w * 0.5;
+      const x = d.x - halfW;
+      const y = d.y;
+
+      if (d.state === 'TELEGRAPH') {
+        const blink = 0.35 + 0.35 * Math.sin(sim.time * 18);
+        ctx.strokeStyle = `rgba(255, 136, 92, ${blink + 0.28})`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        roundRect(ctx, x, y - 22, d.w, 44, 8);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = `rgba(255, 110, 64, ${blink * 0.32})`;
+        ctx.fill();
+
+        // Telegraph countdown bar across top of zone
+        ctx.fillStyle = 'rgba(18, 12, 14, 0.85)';
+        roundRect(ctx, x + 8, y - 28, d.w - 16, 5, 2);
+        ctx.fill();
+        ctx.fillStyle = '#ff9852';
+        roundRect(ctx, x + 8, y - 28, (d.w - 16) * telegraphProgress, 5, 2);
+        ctx.fill();
+
+        // Highlight any node currently threatened by this incoming dampener
+        for (const n of sim.nodes) {
+          if (n.rail === d.rail && Math.abs(n.x - d.x) <= halfW && sim.draggingNodeId !== n.id) {
+            ctx.strokeStyle = '#ff9852';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.arc(n.x, n.y, n.radius + 11, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      } else {
+        const jawSpread = (1 - d.clampAmount) * 20;
+        const jawGrad = ctx.createLinearGradient(x, y - 26, x, y + 26);
+        jawGrad.addColorStop(0, '#462b3b');
+        jawGrad.addColorStop(0.5, '#9e4747');
+        jawGrad.addColorStop(1, '#331d29');
+
+        ctx.fillStyle = jawGrad;
+        ctx.strokeStyle = '#ff9270';
+        ctx.lineWidth = 1.6;
+
+        roundRect(ctx, x, y - 22 - jawSpread, d.w, 16, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        roundRect(ctx, x, y + 6 + jawSpread, d.w, 16, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        if (d.state === 'CLAMPED') {
+          ctx.fillStyle = 'rgba(255, 92, 92, 0.24)';
+          ctx.fillRect(x, y - 10, d.w, 20);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  function renderSparks() {
+    ctx.save();
+    for (const s of sim.sparks) {
+      const alpha = Math.max(0, s.life / s.maxLife);
+      ctx.fillStyle = s.color;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function renderAuxiliaryDoor() {
+    const { doorX, doorY, doorW, doorH } = STAGE;
+    const target = sim.level.energyTarget;
+    const currentEnergy = sim.state === STATES.MENU ? 35 : sim.doorEnergy;
+    const chargeRatio = Math.min(1, currentEnergy / target);
+    const openOffset = sim.doorOpenProgress * (doorW * 0.42);
+
+    ctx.save();
+
+    // Activation aura around door when receiving energy
+    if (sim.doorPulse > 0.05 || chargeRatio >= 1) {
+      const auraAlpha = chargeRatio >= 1 ? 0.35 : sim.doorPulse * 0.22;
+      const aura = ctx.createRadialGradient(
+        doorX + doorW * 0.5,
+        doorY + doorH * 0.5,
+        20,
+        doorX + doorW * 0.5,
+        doorY + doorH * 0.5,
+        doorW * 0.95
+      );
+      aura.addColorStop(0, `rgba(255, 224, 125, ${auraAlpha})`);
+      aura.addColorStop(1, 'rgba(255, 160, 40, 0)');
+      ctx.fillStyle = aura;
+      ctx.fillRect(doorX - 30, doorY - 30, doorW + 60, doorH + 60);
+    }
+
+    // Door frame housing
+    const frameGrad = ctx.createLinearGradient(doorX, doorY, doorX + doorW, doorY + doorH);
+    frameGrad.addColorStop(0, '#5a3820');
+    frameGrad.addColorStop(0.5, '#331f14');
+    frameGrad.addColorStop(1, '#1e120c');
+    ctx.fillStyle = frameGrad;
+    ctx.strokeStyle = chargeRatio >= 1 ? '#ffe484' : 'rgba(218, 150, 82, 0.65)';
+    ctx.lineWidth = 2;
+    roundRect(ctx, doorX, doorY, doorW, doorH, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Interior golden chamber light revealed as door opens
+    const innerX = doorX + 18;
+    const innerY = doorY + 26;
+    const innerW = doorW - 36;
+    const innerH = doorH - 52;
+
+    const glowGrad = ctx.createRadialGradient(
+      doorX + doorW * 0.5,
+      doorY + doorH * 0.5,
+      10,
+      doorX + doorW * 0.5,
+      doorY + doorH * 0.5,
+      doorW * 0.9
+    );
+    glowGrad.addColorStop(0, `rgba(255, 244, 185, ${0.25 + chargeRatio * 0.75})`);
+    glowGrad.addColorStop(0.6, `rgba(255, 168, 52, ${0.12 + chargeRatio * 0.55})`);
+    glowGrad.addColorStop(1, 'rgba(30, 14, 8, 0.95)');
+    ctx.fillStyle = glowGrad;
+    roundRect(ctx, innerX, innerY, innerW, innerH, 8);
+    ctx.fill();
+
+    // Left & Right sliding bronze door leaves
+    ctx.save();
+    ctx.beginPath();
+    roundRect(ctx, innerX, innerY, innerW, innerH, 8);
+    ctx.clip();
+
+    const leafW = innerW * 0.5;
+    const leafGrad = ctx.createLinearGradient(innerX, 0, innerX + innerW, 0);
+    leafGrad.addColorStop(0, '#4b2d1a');
+    leafGrad.addColorStop(0.5, '#7e4d29');
+    leafGrad.addColorStop(1, '#422616');
+
+    ctx.fillStyle = leafGrad;
+    ctx.strokeStyle = 'rgba(240, 185, 110, 0.45)';
+    ctx.lineWidth = 1.5;
+
+    ctx.fillRect(innerX - openOffset, innerY, leafW, innerH);
+    ctx.strokeRect(innerX - openOffset, innerY, leafW, innerH);
+
+    ctx.fillRect(innerX + leafW + openOffset, innerY, leafW, innerH);
+    ctx.strokeRect(innerX + leafW + openOffset, innerY, leafW, innerH);
+
+    // Concentric activation rings & lock bolts on closed leaves
+    if (openOffset < 10) {
+      const centerX = doorX + doorW * 0.5;
+      const centerY = doorY + doorH * 0.5;
+
+      ctx.strokeStyle = `rgba(255, 209, 102, ${0.25 + chargeRatio * 0.75})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, 34, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * chargeRatio);
+      ctx.stroke();
+
+      // Progressive activation chevron bars
+      for (let i = 0; i < 4; i++) {
+        const threshold = (i + 1) * 0.25;
+        const lit = chargeRatio >= threshold;
+        const py = centerY - 96 + i * 56;
+        ctx.fillStyle = lit ? '#ffd166' : 'rgba(92, 60, 38, 0.75)';
+        roundRect(ctx, centerX - 18, py, 36, 7, 3);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Vertical Door Energy Conduit Gauge on left edge of door
+    const gaugeX = doorX + 7;
+    const gaugeY = doorY + 28;
+    const gaugeH = doorH - 56;
+    ctx.fillStyle = '#0d090b';
+    roundRect(ctx, gaugeX, gaugeY, 6, gaugeH, 3);
+    ctx.fill();
+
+    const fillH = gaugeH * chargeRatio;
+    if (fillH > 0) {
+      const barGrad = ctx.createLinearGradient(0, gaugeY + gaugeH, 0, gaugeY);
+      barGrad.addColorStop(0, '#e86a17');
+      barGrad.addColorStop(1, '#ffe484');
+      ctx.fillStyle = barGrad;
+      roundRect(ctx, gaugeX, gaugeY + gaugeH - fillH, 6, fillH, 3);
+      ctx.fill();
+    }
+
+    // Energy Requirement & Status Readout on Door
+    ctx.fillStyle = '#f2d3aa';
+    ctx.font = '700 11px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('AUXILIARY DOOR', doorX + doorW * 0.5, doorY - 12);
+
+    ctx.fillStyle = chargeRatio >= 1 ? '#ffe484' : '#e0a96d';
+    ctx.font = '700 12px Consolas, monospace';
+    ctx.fillText(
+      chargeRatio >= 1 ? 'OPEN · UNSEALED' : `${Math.round(currentEnergy)} / ${target} TH`,
+      doorX + doorW * 0.5,
+      doorY + doorH + 20
+    );
+
+    ctx.restore();
+  }
+
+  function renderBeatIndicator() {
+    if (!sim.level.hasDampeners || sim.state !== STATES.PLAYING) return;
+
+    const beatDuration = 60 / sim.level.dampenerBpm;
+    const cycleDuration = beatDuration * 4;
+    const norm = sim.dampenerClock / Math.max(0.001, cycleDuration);
+    const activeClamp = sim.dampeners.some((d) => d.state === 'CLAMPED');
+
+    const boxX = 758;
+    const boxY = 104;
+    const boxW = 272;
+    const boxH = 34;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(18, 12, 16, 0.88)';
+    ctx.strokeStyle = activeClamp ? 'rgba(255, 108, 90, 0.75)' : 'rgba(205, 133, 63, 0.42)';
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, boxX, boxY, boxW, boxH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Status label
+    ctx.font = '700 10px Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = activeClamp ? '#ff9d87' : '#ffd166';
+    ctx.fillText(activeClamp ? 'DAMPENER: CLAMPED!' : 'OFF-BEAT TIMING:', boxX + 10, boxY + 17);
+
+    // 4-beat measure track with off-beat strike zone highlight
+    const trackX = boxX + 132;
+    const trackW = 126;
+    const trackY = boxY + 17;
+
+    // Off-beat clamp window highlight (0.48..0.84)
+    ctx.fillStyle = 'rgba(255, 92, 74, 0.28)';
+    ctx.fillRect(trackX + trackW * 0.48, trackY - 6, trackW * 0.36, 12);
+
+    ctx.strokeStyle = 'rgba(205, 133, 63, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(trackX, trackY);
+    ctx.lineTo(trackX + trackW, trackY);
+    ctx.stroke();
+
+    for (let b = 0; b < 4; b++) {
+      const bx = trackX + (trackW * b) / 3.2;
+      const passed = norm >= b / 4;
+      ctx.fillStyle = passed ? '#ffd166' : '#4a3629';
+      ctx.beginPath();
+      ctx.arc(bx, trackY, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Playhead cursor
+    const headX = trackX + trackW * Math.min(1, norm);
+    ctx.fillStyle = activeClamp ? '#ff6b57' : '#fff0b8';
+    ctx.beginPath();
+    ctx.arc(headX, trackY, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function roundRect(context, x, y, w, h, r) {
+    const rad = Math.min(r, w * 0.5, h * 0.5);
+    context.beginPath();
+    context.moveTo(x + rad, y);
+    context.lineTo(x + w - rad, y);
+    context.quadraticCurveTo(x + w, y, x + w, y + rad);
+    context.lineTo(x + w, y + h - rad);
+    context.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    context.lineTo(x + rad, y + h);
+    context.quadraticCurveTo(x, y + h, x, y + h - rad);
+    context.lineTo(x, y + rad);
+    context.quadraticCurveTo(x, y, x + rad, y);
+    context.closePath();
+  }
+
+  // --------------------------------------------------------------------------
+  // Input Handling (Mouse Drag/Click + Full Keyboard Control)
+  // --------------------------------------------------------------------------
+  function findNodeAt(wx, wy) {
+    for (let i = sim.nodes.length - 1; i >= 0; i--) {
+      const n = sim.nodes[i];
+      const dx = wx - n.x;
+      const dy = wy - n.y;
+      if (dx * dx + dy * dy <= (n.radius + 9) * (n.radius + 9)) {
+        return n;
+      }
+    }
+    return null;
+  }
+
+  function onPointerDown(e) {
+    audio.unlock();
+    if (sim.state !== STATES.PLAYING) return;
+
+    const pt = screenToWorld(e.clientX, e.clientY);
+    sim.pointerWorld = pt;
+
+    const hit = findNodeAt(pt.x, pt.y);
+    if (hit) {
+      sim.selectedNodeId = hit.id;
+      sim.draggingNodeId = hit.id;
+      sim.dragOffset.x = hit.x - pt.x;
+      sim.dragOffset.y = hit.y - pt.y;
+      dom.canvas.style.cursor = 'grabbing';
+      return;
+    }
+
+    if (pt.x >= STAGE.left - 10 && pt.x <= STAGE.right + 10 &&
+        pt.y >= STAGE.top - 40 && pt.y <= STAGE.bottom + 40) {
+      const selected = sim.nodes[sim.selectedNodeId];
+      if (selected) {
+        const slot = snapToGrid(pt.x, pt.y, sim.level.railCount, sim.level.colCount);
+        moveNodeTo(selected, slot.rail, slot.col, true);
+      }
+    }
+  }
+
+  function onPointerMove(e) {
+    if (sim.state !== STATES.PLAYING) {
+      dom.canvas.style.cursor = 'default';
+      return;
+    }
+
+    const pt = screenToWorld(e.clientX, e.clientY);
+    sim.pointerWorld = pt;
+
+    if (sim.draggingNodeId !== null) {
+      const node = sim.nodes[sim.draggingNodeId];
+      if (node) {
+        node.x = Math.max(STAGE.left, Math.min(STAGE.right, pt.x + sim.dragOffset.x));
+        if (sim.level.railCount === 1) {
+          node.y = getRailY(0, 1);
+        } else {
+          node.y = Math.max(STAGE.top - 20, Math.min(STAGE.bottom + 20, pt.y + sim.dragOffset.y));
+        }
+      }
+      dom.canvas.style.cursor = 'grabbing';
+      return;
+    }
+
+    const hit = findNodeAt(pt.x, pt.y);
+    sim.hoveredNodeId = hit ? hit.id : null;
+    dom.canvas.style.cursor = hit ? 'grab' : 'default';
+  }
+
+  function onPointerUp() {
+    if (sim.draggingNodeId === null) return;
+    const node = sim.nodes[sim.draggingNodeId];
+    sim.draggingNodeId = null;
+    dom.canvas.style.cursor = 'default';
+
+    if (node) {
+      const slot = snapToGrid(node.x, node.y, sim.level.railCount, sim.level.colCount);
+      moveNodeTo(node, slot.rail, slot.col, true);
+    }
+  }
+
+  function onKeyDown(e) {
+    if (!dom.instructionsPanel.classList.contains('hidden')) {
+      if (e.key === 'Escape') {
+        closeInstructions();
+      }
+      return;
+    }
+
+    if (e.key === 'm' || e.key === 'M') {
+      audio.toggle();
+      return;
+    }
+
+    if (e.key === 'h' || e.key === 'H') {
+      if (sim.state === STATES.PLAYING || sim.state === STATES.MENU) {
+        openInstructions(sim.state === STATES.PLAYING);
+      }
+      return;
+    }
+
+    if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+      if (sim.state === STATES.PLAYING) {
+        setGameState(STATES.PAUSED);
+      } else if (sim.state === STATES.PAUSED) {
+        setGameState(STATES.PLAYING);
+      }
+      return;
+    }
+
+    if (e.key === 'r' || e.key === 'R') {
+      if (sim.state === STATES.PLAYING || sim.state === STATES.PAUSED ||
+          sim.state === STATES.WIN || sim.state === STATES.LOSE) {
+        startSelectedLevel(sim.selectedLevelIndex);
+      }
+      return;
+    }
+
+    if (sim.state !== STATES.PLAYING) return;
+
+    if (e.key === ' ') {
+      e.preventDefault();
+      flipSelectedNodePolarity();
+      return;
+    }
+
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      sim.selectedNodeId = (sim.selectedNodeId + 1) % sim.nodes.length;
+      return;
+    }
+
+    const num = parseInt(e.key, 10);
+    if (!Number.isNaN(num) && num >= 1 && num <= sim.nodes.length) {
+      sim.selectedNodeId = num - 1;
+      return;
+    }
+
+    const node = sim.nodes[sim.selectedNodeId];
+    if (!node) return;
+
+    switch (e.key) {
+      case 'ArrowUp':
+      case 'w':
+      case 'W':
+        e.preventDefault();
+        if (sim.level.railCount > 1) {
+          moveNodeTo(node, node.rail - 1, node.col, true);
+        }
+        break;
+      case 'ArrowDown':
+      case 's':
+      case 'S':
+        e.preventDefault();
+        if (sim.level.railCount > 1) {
+          moveNodeTo(node, node.rail + 1, node.col, true);
+        }
+        break;
+      case 'ArrowLeft':
+      case 'a':
+      case 'A':
+        e.preventDefault();
+        moveNodeTo(node, node.rail, node.col - 1, true);
+        break;
+      case 'ArrowRight':
+      case 'd':
+      case 'D':
+        e.preventDefault();
+        moveNodeTo(node, node.rail, node.col + 1, true);
+        break;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // UI Event Bindings
+  // --------------------------------------------------------------------------
+  function bindEvents() {
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('keydown', onKeyDown);
+
+    dom.canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+
+    dom.levelCards.forEach((card) => {
+      card.addEventListener('click', () => {
+        audio.unlock();
+        audio.playUiClick();
+        const idx = Number(card.dataset.level);
+        sim.selectedLevelIndex = idx;
+        dom.levelCards.forEach((c) => c.classList.toggle('selected', c === card));
+        loadLevel(idx);
+      });
+    });
+
+    dom.btnPlay.addEventListener('click', () => {
+      audio.unlock();
+      audio.playUiClick();
+      startSelectedLevel(sim.selectedLevelIndex);
+    });
+    dom.btnHowToPlay.addEventListener('click', () => {
+      audio.unlock();
+      audio.playUiClick();
+      openInstructions(false);
+    });
+
+    dom.btnCloseInstructions.addEventListener('click', () => {
+      audio.playUiClick();
+      closeInstructions();
+    });
+    dom.btnInstructionsStart.addEventListener('click', () => {
+      audio.playUiClick();
+      closeInstructions();
+    });
+    dom.btnHudHelp.addEventListener('click', () => {
+      audio.playUiClick();
+      openInstructions(true);
+    });
+
+    dom.btnFlipPolarity.addEventListener('click', () => {
+      audio.unlock();
+      flipSelectedNodePolarity();
+    });
+    dom.btnMute.addEventListener('click', () => audio.toggle());
+    if (dom.btnMenuMute) {
+      dom.btnMenuMute.addEventListener('click', () => audio.toggle());
+    }
+    dom.btnPause.addEventListener('click', () => {
+      audio.playUiClick();
+      if (sim.state === STATES.PLAYING) setGameState(STATES.PAUSED);
+      else if (sim.state === STATES.PAUSED) setGameState(STATES.PLAYING);
+    });
+    dom.btnRestart.addEventListener('click', () => {
+      audio.playUiClick();
+      startSelectedLevel(sim.selectedLevelIndex);
+    });
+
+    dom.btnResume.addEventListener('click', () => {
+      audio.playUiClick();
+      setGameState(STATES.PLAYING);
+    });
+    dom.btnPauseRestart.addEventListener('click', () => {
+      audio.playUiClick();
+      startSelectedLevel(sim.selectedLevelIndex);
+    });
+    dom.btnPauseMenu.addEventListener('click', () => {
+      audio.playUiClick();
+      loadLevel(sim.selectedLevelIndex);
+      setGameState(STATES.MENU);
+    });
+
+    dom.btnNextLevel.addEventListener('click', () => {
+      audio.playUiClick();
+      const nextIdx = Math.min(LEVELS.length - 1, sim.selectedLevelIndex + 1);
+      dom.levelCards.forEach((c) => c.classList.toggle('selected', Number(c.dataset.level) === nextIdx));
+      startSelectedLevel(nextIdx);
+    });
+    dom.btnCompletionRestart.addEventListener('click', () => {
+      audio.playUiClick();
+      startSelectedLevel(sim.selectedLevelIndex);
+    });
+    dom.btnCompletionMenu.addEventListener('click', () => {
+      audio.playUiClick();
+      loadLevel(sim.selectedLevelIndex);
+      setGameState(STATES.MENU);
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // Main requestAnimationFrame Loop
+  // --------------------------------------------------------------------------
+  let lastFrameTime = 0;
+
+  function mainLoop(timestamp) {
+    if (!lastFrameTime) lastFrameTime = timestamp;
+    const rawDt = (timestamp - lastFrameTime) / 1000;
+    lastFrameTime = timestamp;
+    const dt = Math.min(0.05, Math.max(0, rawDt));
+
+    update(dt);
+    render();
+
+    requestAnimationFrame(mainLoop);
+  }
+
+  // --------------------------------------------------------------------------
+  // Bootstrap
+  // --------------------------------------------------------------------------
+  function boot() {
+    resizeCanvas();
+    initAmbientBackdrop();
+    loadLevel(0);
+    setGameState(STATES.MENU);
+    bindEvents();
+    requestAnimationFrame(mainLoop);
+  }
+
+  boot();
+})();

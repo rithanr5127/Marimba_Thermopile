@@ -848,6 +848,18 @@
       return;
     }
     sim.sessionEnded = true;
+    const energyTarget = Math.max(1, sim.level.energyTarget);
+    if (won) {
+      sim.doorEnergy = energyTarget;
+      sim.doorPulse = 1.0;
+      const seamX = STAGE.doorX + STAGE.doorW * 0.5;
+      for (let i = 0; i < 14; i++) {
+        const sy = STAGE.doorY + 42 + ((STAGE.doorH - 84) * i) / 13;
+        spawnSpark(seamX, sy, i % 2 === 0 ? '#ffe484' : '#ffaa44');
+      }
+    } else {
+      sim.doorEnergy = Math.max(0, Math.min(energyTarget, Number.isFinite(sim.doorEnergy) ? sim.doorEnergy : 0));
+    }
     sim.stability = Math.max(0, Math.min(100, Number.isFinite(sim.stability) ? sim.stability : 0));
 
     setGameState(won ? STATES.WIN : STATES.LOSE);
@@ -856,10 +868,13 @@
     const secs = Math.floor(sim.elapsedPlayTime % 60);
     const formattedTime = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
+    const finalEnergyDisplay = won
+      ? energyTarget
+      : Math.min(energyTarget - 1, Math.round(sim.doorEnergy));
     const finalStabilityPct = Math.max(0, Math.min(100, sim.stability));
     const finalStabilityRounded = finalStabilityPct > 0 && finalStabilityPct < 1 ? 1 : Math.round(finalStabilityPct);
 
-    if (dom.statEnergy) dom.statEnergy.textContent = `${Math.round(sim.doorEnergy)} / ${sim.level.energyTarget} TH`;
+    if (dom.statEnergy) dom.statEnergy.textContent = `${finalEnergyDisplay} / ${energyTarget} TH`;
     if (dom.statStability) dom.statStability.textContent = `${finalStabilityRounded}%`;
     if (dom.statTime) dom.statTime.textContent = formattedTime;
 
@@ -895,13 +910,16 @@
 
   function updateHUD() {
     const target = Math.max(1, sim.level.energyTarget);
-    const energyClamped = Math.max(0, Math.min(target, sim.doorEnergy));
+    const energyRaw = Number.isFinite(sim.doorEnergy) ? sim.doorEnergy : 0;
+    const energyClamped = Math.max(0, Math.min(target, energyRaw));
     const energyPct = (energyClamped / target) * 100;
     const stabilityRaw = Number.isFinite(sim.stability) ? sim.stability : 0;
     const stabilityPct = Math.max(0, Math.min(100, stabilityRaw));
     const emberPct = Math.max(0, Math.min(100, sim.emberRemaining));
 
-    const energyRounded = Math.round(energyClamped);
+    const energyRounded = energyClamped >= target
+      ? target
+      : Math.min(target - 1, Math.round(energyClamped));
     const stabilityRounded = stabilityPct > 0 && stabilityPct < 1 ? 1 : Math.round(stabilityPct);
     const emberRounded = emberPct > 0 && emberPct < 1 ? 1 : Math.round(emberPct);
 
@@ -1468,11 +1486,16 @@
     if (totalHarvestedThisFrame > 0) {
       sim.doorEnergy = Math.min(energyTarget, sim.doorEnergy + totalHarvestedThisFrame);
     }
+    if (energyTarget - sim.doorEnergy <= 1e-4) {
+      sim.doorEnergy = energyTarget;
+    }
 
     // Door preview aperture starts subtly unlatching above 75% charge
     const chargeRatio = sim.doorEnergy / energyTarget;
-    if (chargeRatio > 0.75) {
+    if (chargeRatio >= 0.75) {
       sim.doorOpenProgress = Math.max(sim.doorOpenProgress, ((chargeRatio - 0.75) / 0.25) * 0.14);
+    } else {
+      sim.doorOpenProgress = 0;
     }
 
     const baseStability = Math.max(0, Math.min(100, Number.isFinite(sim.stability) ? sim.stability : 0));
@@ -2475,31 +2498,35 @@
 
   function renderAuxiliaryDoor() {
     const { doorX, doorY, doorW, doorH } = STAGE;
-    const target = sim.level.energyTarget;
-    const currentEnergy = sim.state === STATES.MENU ? 35 : sim.doorEnergy;
+    const target = Math.max(1, sim.level.energyTarget);
+    const rawEnergy = sim.state === STATES.MENU ? 35 : (Number.isFinite(sim.doorEnergy) ? sim.doorEnergy : 0);
+    const currentEnergy = Math.max(0, Math.min(target, rawEnergy));
     const chargeRatio = Math.min(1, currentEnergy / target);
-    const openOffset = sim.doorOpenProgress * (doorW * 0.42);
+    const openProgress = Math.max(0, Math.min(1, sim.doorOpenProgress));
+    const easedOpen = 1 - Math.pow(1 - openProgress, 3);
+    const openOffset = easedOpen * (doorW * 0.43);
+    const unlatchRatio = Math.max(0, Math.min(1, (chargeRatio - 0.75) / 0.25));
 
     ctx.save();
 
-    // Activation aura around door when receiving energy
-    if (sim.doorPulse > 0.05 || chargeRatio >= 1) {
-      const auraAlpha = chargeRatio >= 1 ? 0.35 : sim.doorPulse * 0.22;
+    // Activation aura around door when receiving energy or unsealed
+    if (sim.doorPulse > 0.05 || chargeRatio >= 1 || openProgress > 0) {
+      const auraAlpha = chargeRatio >= 1 ? (0.36 + 0.08 * Math.sin(sim.time * 4.5)) : sim.doorPulse * 0.24;
       const aura = ctx.createRadialGradient(
         doorX + doorW * 0.5,
         doorY + doorH * 0.5,
         20,
         doorX + doorW * 0.5,
         doorY + doorH * 0.5,
-        doorW * 0.95
+        doorW * 1.02
       );
       aura.addColorStop(0, `rgba(255, 224, 125, ${auraAlpha})`);
       aura.addColorStop(1, 'rgba(255, 160, 40, 0)');
       ctx.fillStyle = aura;
-      ctx.fillRect(doorX - 30, doorY - 30, doorW + 60, doorH + 60);
+      ctx.fillRect(doorX - 34, doorY - 34, doorW + 68, doorH + 68);
     }
 
-    // Door frame housing
+    // Door frame housing with bronze bevel trim
     const frameGrad = ctx.createLinearGradient(doorX, doorY, doorX + doorW, doorY + doorH);
     frameGrad.addColorStop(0, '#5a3820');
     frameGrad.addColorStop(0.5, '#331f14');
@@ -2516,48 +2543,102 @@
     const innerY = doorY + 26;
     const innerW = doorW - 36;
     const innerH = doorH - 52;
+    const centerX = doorX + doorW * 0.5;
+    const centerY = doorY + doorH * 0.5;
 
     const glowGrad = ctx.createRadialGradient(
-      doorX + doorW * 0.5,
-      doorY + doorH * 0.5,
+      centerX,
+      centerY,
       10,
-      doorX + doorW * 0.5,
-      doorY + doorH * 0.5,
+      centerX,
+      centerY,
       doorW * 0.9
     );
-    glowGrad.addColorStop(0, `rgba(255, 244, 185, ${0.25 + chargeRatio * 0.75})`);
-    glowGrad.addColorStop(0.6, `rgba(255, 168, 52, ${0.12 + chargeRatio * 0.55})`);
+    glowGrad.addColorStop(0, `rgba(255, 248, 200, ${0.28 + chargeRatio * 0.72})`);
+    glowGrad.addColorStop(0.58, `rgba(255, 174, 58, ${0.14 + chargeRatio * 0.58})`);
     glowGrad.addColorStop(1, 'rgba(30, 14, 8, 0.95)');
     ctx.fillStyle = glowGrad;
     roundRect(ctx, innerX, innerY, innerW, innerH, 8);
     ctx.fill();
 
-    // Left & Right sliding bronze door leaves
+    // Recessed horizontal bronze guide tracks visible behind parting leaves
     ctx.save();
     ctx.beginPath();
     roundRect(ctx, innerX, innerY, innerW, innerH, 8);
     ctx.clip();
 
+    if (openOffset > 0.5) {
+      ctx.strokeStyle = `rgba(255, 218, 130, ${0.2 + easedOpen * 0.45})`;
+      ctx.lineWidth = 1.5;
+      for (const ty of [innerY + 38, innerY + innerH - 38]) {
+        ctx.beginPath();
+        ctx.moveTo(innerX, ty);
+        ctx.lineTo(innerX + innerW, ty);
+        ctx.stroke();
+      }
+      // Expanding golden portal shaft down the center aperture
+      const seamGrad = ctx.createLinearGradient(centerX - openOffset, 0, centerX + openOffset, 0);
+      seamGrad.addColorStop(0, 'rgba(255, 196, 86, 0.08)');
+      seamGrad.addColorStop(0.5, `rgba(255, 248, 210, ${0.42 + easedOpen * 0.48})`);
+      seamGrad.addColorStop(1, 'rgba(255, 196, 86, 0.08)');
+      ctx.fillStyle = seamGrad;
+      ctx.fillRect(centerX - openOffset, innerY, openOffset * 2, innerH);
+    }
+
+    // Left & Right sliding bronze door leaves
     const leafW = innerW * 0.5;
     const leafGrad = ctx.createLinearGradient(innerX, 0, innerX + innerW, 0);
     leafGrad.addColorStop(0, '#4b2d1a');
     leafGrad.addColorStop(0.5, '#7e4d29');
     leafGrad.addColorStop(1, '#422616');
 
+    const leftLeafX = innerX - openOffset;
+    const rightLeafX = innerX + leafW + openOffset;
+
     ctx.fillStyle = leafGrad;
-    ctx.strokeStyle = 'rgba(240, 185, 110, 0.45)';
+    ctx.strokeStyle = 'rgba(240, 185, 110, 0.5)';
     ctx.lineWidth = 1.5;
 
-    ctx.fillRect(innerX - openOffset, innerY, leafW, innerH);
-    ctx.strokeRect(innerX - openOffset, innerY, leafW, innerH);
+    ctx.fillRect(leftLeafX, innerY, leafW, innerH);
+    ctx.strokeRect(leftLeafX, innerY, leafW, innerH);
 
-    ctx.fillRect(innerX + leafW + openOffset, innerY, leafW, innerH);
-    ctx.strokeRect(innerX + leafW + openOffset, innerY, leafW, innerH);
+    ctx.fillRect(rightLeafX, innerY, leafW, innerH);
+    ctx.strokeRect(rightLeafX, innerY, leafW, innerH);
 
-    // Concentric activation rings & lock bolts on closed leaves
-    if (openOffset < 10) {
-      const centerX = doorX + doorW * 0.5;
-      const centerY = doorY + doorH * 0.5;
+    // Recessed mechanical ribbing on each leaf
+    ctx.strokeStyle = 'rgba(218, 150, 82, 0.25)';
+    ctx.lineWidth = 1;
+    for (const lx of [leftLeafX + 10, rightLeafX + 10]) {
+      ctx.strokeRect(lx, innerY + 14, leafW - 20, innerH - 28);
+    }
+
+    // Bronze locking deadbolts retracting cleanly from 75% unlatch through full opening
+    const boltSlide = Math.max(unlatchRatio * 14, easedOpen * 28);
+    for (const by of [innerY + 34, innerY + innerH - 42]) {
+      ctx.fillStyle = unlatchRatio > 0 ? '#d89a56' : '#85532f';
+      roundRect(ctx, leftLeafX + leafW - 18 - boltSlide, by, 18, 8, 2);
+      ctx.fill();
+      roundRect(ctx, rightLeafX + boltSlide, by, 18, 8, 2);
+      ctx.fill();
+    }
+
+    // Concentric activation rings & progressive chevron lock bars while seam is near-closed
+    if (openOffset < 18) {
+      const dialAlpha = Math.max(0, 1 - openOffset / 18);
+      ctx.save();
+      ctx.globalAlpha = dialAlpha;
+
+      // Rotating mechanical gear ring driven by charge + opening rotation
+      const gearAngle = chargeRatio * Math.PI * 0.5 + easedOpen * Math.PI * 0.75;
+      ctx.strokeStyle = `rgba(218, 150, 82, ${0.32 + chargeRatio * 0.45})`;
+      ctx.lineWidth = 1.5;
+      for (let t = 0; t < 8; t++) {
+        const a = gearAngle + (t * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(centerX + Math.cos(a) * 38, centerY + Math.sin(a) * 38);
+        ctx.lineTo(centerX + Math.cos(a) * 44, centerY + Math.sin(a) * 44);
+        ctx.stroke();
+      }
 
       ctx.strokeStyle = `rgba(255, 209, 102, ${0.25 + chargeRatio * 0.75})`;
       ctx.lineWidth = 3;
@@ -2565,7 +2646,7 @@
       ctx.arc(centerX, centerY, 34, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * chargeRatio);
       ctx.stroke();
 
-      // Progressive activation chevron bars
+      // Progressive activation chevron bars (25%, 50%, 75%, 100%)
       for (let i = 0; i < 4; i++) {
         const threshold = (i + 1) * 0.25;
         const lit = chargeRatio >= threshold;
@@ -2574,6 +2655,7 @@
         roundRect(ctx, centerX - 18, py, 36, 7, 3);
         ctx.fill();
       }
+      ctx.restore();
     }
     ctx.restore();
 
@@ -2585,6 +2667,11 @@
     roundRect(ctx, gaugeX, gaugeY, 6, gaugeH, 3);
     ctx.fill();
 
+    // 75% unlatch threshold notch on conduit gauge
+    const unlatchMarkerY = gaugeY + gaugeH * 0.25;
+    ctx.fillStyle = chargeRatio >= 0.75 ? '#ffe484' : 'rgba(218, 150, 82, 0.55)';
+    ctx.fillRect(gaugeX - 2, unlatchMarkerY - 1, 10, 2);
+
     const fillH = gaugeH * chargeRatio;
     if (fillH > 0) {
       const barGrad = ctx.createLinearGradient(0, gaugeY + gaugeH, 0, gaugeY);
@@ -2595,17 +2682,21 @@
       ctx.fill();
     }
 
-    // Energy Requirement & Status Readout on Door
+    // Energy Requirement & Status Readout on Door (matches HUD display precision)
+    const displayedEnergy = chargeRatio >= 1
+      ? target
+      : Math.min(target - 1, Math.round(currentEnergy));
+
     ctx.fillStyle = '#f2d3aa';
     ctx.font = '700 11px Consolas, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('AUXILIARY DOOR', doorX + doorW * 0.5, doorY - 12);
+    ctx.fillText('AUXILIARY DOOR', centerX, doorY - 12);
 
     ctx.fillStyle = chargeRatio >= 1 ? '#ffe484' : '#e0a96d';
     ctx.font = '700 12px Consolas, monospace';
     ctx.fillText(
-      chargeRatio >= 1 ? 'OPEN · UNSEALED' : `${Math.round(currentEnergy)} / ${target} TH`,
-      doorX + doorW * 0.5,
+      chargeRatio >= 1 ? 'OPEN · UNSEALED' : `${displayedEnergy} / ${target} TH`,
+      centerX,
       doorY + doorH + 20
     );
 

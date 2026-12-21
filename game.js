@@ -564,6 +564,8 @@
     doorOpenProgress: 0,
     stability: 100,
     emberRemaining: 100,
+    totalAvailableHeat: 0,
+    networkHarvestRate: 0,
     sessionEnded: false,
     lastStabilityPenaltyCause: '',
     pausedByInstructions: false,
@@ -774,6 +776,10 @@
     };
   }
 
+  function safeFinite(value, fallback = 0) {
+    return Number.isFinite(value) ? value : fallback;
+  }
+
   function normalizePolarity(value) {
     return value === -1 ? -1 : 1;
   }
@@ -819,6 +825,8 @@
     sim.doorOpenProgress = 0;
     sim.stability = 100;
     sim.emberRemaining = 100;
+    sim.totalAvailableHeat = cfg.hearths.reduce((acc, h) => acc + (Number.isFinite(h.maxHeat) && h.maxHeat > 0 ? h.maxHeat : 50), 0);
+    sim.networkHarvestRate = 0;
     sim.sessionEnded = false;
     sim.lastStabilityPenaltyCause = '';
     sim.pausedByInstructions = false;
@@ -897,6 +905,7 @@
         energy: 0, // Thermal energy harvested via this node
         temperature: AMBIENT_TEMP_C, // Temperature state in Celsius
         tempState: 'COOL',
+        tempTrend: 0,
         harvestRate: 0,
         inPlume: false,
         activeHearth: null,
@@ -1245,7 +1254,8 @@
       chipKey += `${n.id}:${n.polarity}:${n.rail}:${n.col}:${n.energy.toFixed(1)}:${n.shorted ? 1 : 0}:${n.dampened ? 1 : 0}|`;
     }
 
-    const hudKey = `${energyPct.toFixed(1)}|${stabilityPct.toFixed(1)}|${emberPct.toFixed(1)}|${sim.selectedNodeId}|${anyShort ? shortedLabels.join(',') : ''}|${anyDampened}|${synergyCount}|${harvestingCount}|${chipKey}`;
+    const rateDisplay = Math.max(0, safeFinite(sim.networkHarvestRate, 0));
+    const hudKey = `${energyPct.toFixed(1)}|${stabilityPct.toFixed(1)}|${emberPct.toFixed(1)}|${rateDisplay.toFixed(1)}|${sim.selectedNodeId}|${anyShort ? shortedLabels.join(',') : ''}|${anyDampened}|${synergyCount}|${harvestingCount}|${chipKey}`;
     if (hudKey === sim.lastHudKey) return;
     sim.lastHudKey = hudKey;
 
@@ -1255,7 +1265,12 @@
       setAriaAttr(dom.energyFill, 'aria-valuenow', energyRounded);
       setAriaAttr(dom.energyFill, 'aria-valuetext', `${energyRounded} of ${target} TH`);
     }
-    if (dom.energyValue) dom.energyValue.textContent = `${energyRounded} / ${target} TH`;
+    if (dom.energyValue) {
+      dom.energyValue.textContent = `${energyRounded} / ${target} TH`;
+      dom.energyValue.title = rateDisplay > 0.05
+        ? `Transferring +${rateDisplay.toFixed(1)} TH/s toward ${target} TH door goal`
+        : `${energyRounded} of ${target} TH delivered to Auxiliary Door`;
+    }
 
     if (dom.stabilityFill) {
       dom.stabilityFill.style.width = `${stabilityPct.toFixed(1)}%`;
@@ -1270,27 +1285,39 @@
       setAriaAttr(dom.emberFill, 'aria-valuenow', emberRounded);
       setAriaAttr(dom.emberFill, 'aria-valuetext', `${emberRounded}%`);
     }
-    if (dom.emberValue) dom.emberValue.textContent = `${emberRounded}%`;
+    if (dom.emberValue) {
+      dom.emberValue.textContent = `${emberRounded}%`;
+      dom.emberValue.title = `${Math.round(Math.max(0, safeFinite(sim.totalAvailableHeat, 0)))} TH thermal reserve remaining across hearths`;
+    }
 
     if (dom.networkStatus) {
       dom.networkStatus.className = 'network-badge';
       if (anyShort) {
         dom.networkStatus.textContent = 'NETWORK: RAIL SHORT';
         dom.networkStatus.classList.add('danger');
+        dom.networkStatus.title = `Thermal short on ${shortedLabels.join(', ')} — separate identical charges immediately`;
       } else if (anyDampened) {
         dom.networkStatus.textContent = 'NETWORK: DAMPENED';
         dom.networkStatus.classList.add('danger');
+        dom.networkStatus.title = 'Acoustic dampener clamp muting node transfer — reposition node';
       } else if (synergyCount > 0) {
         dom.networkStatus.textContent = harvestingCount > 0
-          ? `NETWORK: SYNERGY ×${synergyCount} · ACTIVE`
+          ? (rateDisplay > 0.05
+              ? `NETWORK: SYNERGY ×${synergyCount} · +${rateDisplay.toFixed(1)}/s`
+              : `NETWORK: SYNERGY ×${synergyCount} · ACTIVE`)
           : `NETWORK: SYNERGY ×${synergyCount}`;
         dom.networkStatus.classList.add('synergy');
+        dom.networkStatus.title = `${synergyCount} opposite-polarity thermocouple pair${synergyCount > 1 ? 's' : ''} active (+${rateDisplay.toFixed(1)} TH/s)`;
       } else if (harvestingCount > 0) {
-        dom.networkStatus.textContent = `NETWORK: HARVESTING (${harvestingCount})`;
+        dom.networkStatus.textContent = rateDisplay > 0.05
+          ? `NETWORK: HARVESTING +${rateDisplay.toFixed(1)}/s`
+          : `NETWORK: HARVESTING (${harvestingCount})`;
         dom.networkStatus.classList.add('optimal');
+        dom.networkStatus.title = `Harvesting on ${harvestingCount} node${harvestingCount > 1 ? 's' : ''} (+${rateDisplay.toFixed(1)} TH/s) — pair +/− for synergy`;
       } else {
         dom.networkStatus.textContent = 'NETWORK: STANDBY';
         dom.networkStatus.classList.add('optimal');
+        dom.networkStatus.title = 'Position a node over an ember hearth to begin thermal transfer';
       }
     }
 
@@ -1790,6 +1817,8 @@
         }
       }
 
+      const prevTemp = Math.max(AMBIENT_TEMP_C, Math.min(MAX_NODE_TEMP_C, safeFinite(node.temperature, AMBIENT_TEMP_C)));
+      node.temperature = prevTemp;
       if (bestHearth && sim.draggingNodeId !== node.id) {
         node.inPlume = true;
         node.activeHearth = bestHearth;
@@ -1798,7 +1827,9 @@
       } else {
         node.temperature += (AMBIENT_TEMP_C - node.temperature) * coolLerp;
       }
-      node.temperature = Math.max(AMBIENT_TEMP_C, Math.min(MAX_NODE_TEMP_C, node.temperature));
+      node.temperature = Math.max(AMBIENT_TEMP_C, Math.min(MAX_NODE_TEMP_C, safeFinite(node.temperature, AMBIENT_TEMP_C)));
+      const tempStep = node.temperature - prevTemp;
+      node.tempTrend = tempStep > 0.05 ? 1 : (tempStep < -0.05 ? -1 : 0);
       node.tempState = getTemperatureLabel(node.temperature);
     }
 
@@ -1807,11 +1838,13 @@
     const anyRailShorted = shortedRailCount > 0;
 
     // 5. Thermal Energy Harvesting (limited by ember's remaining availableHeat & door target)
-    const energyTarget = Math.max(1, cfg.energyTarget);
+    const energyTarget = Math.max(1, safeFinite(cfg.energyTarget, 100));
+    sim.doorEnergy = Math.max(0, Math.min(energyTarget, safeFinite(sim.doorEnergy, 0)));
     let totalHarvestedThisFrame = 0;
     let dampenerHits = 0;
 
     for (const node of sim.nodes) {
+      node.energy = Math.max(0, safeFinite(node.energy, 0));
       if (sim.draggingNodeId === node.id) continue;
 
       if (cfg.hasDampeners) {
@@ -1831,30 +1864,32 @@
       const railObj = sim.rails[node.rail];
       if (!railObj || railObj.shorted || node.shorted || node.dampened) continue;
 
-      if (node.inPlume && node.activeHearth && node.activeHearth.availableHeat > 0) {
+      if (node.inPlume && node.activeHearth && safeFinite(node.activeHearth.availableHeat, 0) > 0) {
         const remainingDoorCap = Math.max(0, energyTarget - (sim.doorEnergy + totalHarvestedThisFrame));
         if (remainingDoorCap <= 0) continue;
 
         // Heat-gradient factor: stronger ΔT between paired nodes drives faster transfer
+        const safeDeltaT = Math.max(0, safeFinite(railObj.deltaT, 0));
         const gradientBoost = railObj.synergy
-          ? 0.65 + 1.15 * Math.min(1, railObj.deltaT / 180)
+          ? 0.65 + 1.15 * Math.min(1, safeDeltaT / 180)
           : 0.75;
-        const mult = railObj.synergy ? cfg.synergyMultiplier : 1.0;
+        const mult = railObj.synergy ? Math.max(1, safeFinite(cfg.synergyMultiplier, 1.45)) : 1.0;
         const tempFactor = Math.max(0.35, (node.temperature - AMBIENT_TEMP_C) / (MAX_NODE_TEMP_C - AMBIENT_TEMP_C));
-        const desiredRate = cfg.baseHarvestRate * gradientBoost * mult * (0.45 + 0.55 * tempFactor);
+        const desiredRate = Math.max(0, safeFinite(cfg.baseHarvestRate, 4) * gradientBoost * mult * (0.45 + 0.55 * tempFactor));
 
         const wanted = desiredRate * dt;
-        const harvested = Math.min(wanted, node.activeHearth.availableHeat, remainingDoorCap);
+        const availHeat = Math.max(0, safeFinite(node.activeHearth.availableHeat, 0));
+        const harvested = Math.max(0, Math.min(wanted, availHeat, remainingDoorCap));
 
         if (Number.isFinite(harvested) && harvested > 0) {
-          node.activeHearth.availableHeat = Math.max(0, node.activeHearth.availableHeat - harvested);
+          node.activeHearth.availableHeat = Math.max(0, availHeat - harvested);
           node.activeHearth.beingHarvested = true;
           if (node.activeHearth.availableHeat <= 0.0005) {
             node.activeHearth.availableHeat = 0;
             node.activeHearth.exhausted = true;
           }
-          node.energy += harvested;
-          node.harvestRate = harvested / Math.max(0.0001, dt);
+          node.energy = Math.max(0, node.energy + harvested);
+          node.harvestRate = Math.max(0, safeFinite(harvested / Math.max(0.0001, dt), 0));
           totalHarvestedThisFrame += harvested;
 
           node.emitTimer = Math.min(2, node.emitTimer + dt * (railObj.synergy ? 8.5 : 5.5));
@@ -1867,6 +1902,10 @@
     }
 
     // 6. Deliver Harvested Thermal Energy to Auxiliary Door & Update Stability
+    sim.totalAvailableHeat = Math.max(0, safeFinite(totalHeat, 0));
+    sim.networkHarvestRate = totalHarvestedThisFrame > 0
+      ? Math.max(0, safeFinite(totalHarvestedThisFrame / Math.max(0.0001, dt), 0))
+      : 0;
     if (totalHarvestedThisFrame > 0) {
       sim.doorEnergy = Math.min(energyTarget, sim.doorEnergy + totalHarvestedThisFrame);
     }
@@ -2628,24 +2667,39 @@
         ctx.fill();
       }
 
-      // Per-ember remaining heat readout & mini bar
+      // Per-ember capture boundary brackets & remaining heat mini-meter
       if (sim.state !== STATES.MENU) {
+        if (heatRatio > 0) {
+          const capHalf = h.widthPx * 0.58;
+          ctx.strokeStyle = h.beingHarvested ? 'rgba(255, 224, 130, 0.72)' : 'rgba(235, 148, 68, 0.36)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(h.x - capHalf, basinY - 8);
+          ctx.lineTo(h.x - capHalf, basinY - 2);
+          ctx.moveTo(h.x + capHalf, basinY - 8);
+          ctx.lineTo(h.x + capHalf, basinY - 2);
+          ctx.stroke();
+        }
+
         const barW = basinW * 0.72;
         const barX = h.x - barW * 0.5;
         const barY = basinY + 30;
         ctx.fillStyle = 'rgba(12, 9, 10, 0.85)';
+        ctx.strokeStyle = h.beingHarvested ? 'rgba(255, 209, 102, 0.7)' : 'rgba(120, 78, 48, 0.35)';
+        ctx.lineWidth = 1;
         roundRect(ctx, barX, barY, barW, 6, 3);
         ctx.fill();
+        ctx.stroke();
 
         if (heatRatio > 0) {
-          ctx.fillStyle = heatRatio > 0.3 ? '#ff7b29' : '#d64526';
+          ctx.fillStyle = h.beingHarvested ? '#ffd166' : (heatRatio > 0.3 ? '#ff7b29' : '#d64526');
           roundRect(ctx, barX, barY, barW * heatRatio, 6, 3);
           ctx.fill();
         }
 
         ctx.font = '700 10px Consolas, monospace';
         ctx.textAlign = 'center';
-        ctx.fillStyle = heatRatio > 0 ? '#f0be8d' : '#7b6b63';
+        ctx.fillStyle = h.beingHarvested ? '#ffe484' : (heatRatio > 0 ? '#f0be8d' : '#7b6b63');
         ctx.fillText(
           heatRatio > 0 ? `EMBER ${Math.ceil(h.availableHeat)} TH` : 'COOLED ASH',
           h.x,
@@ -2854,25 +2908,36 @@
           }
           ctx.stroke();
 
-          if (cfg.railCount === 1 && sim.state === STATES.PLAYING && rail.deltaT >= 25) {
+          if (sim.state === STATES.PLAYING && rail.deltaT >= 25) {
+            const label = cfg.railCount === 1
+              ? `GRADIENT ΔT ${Math.round(rail.deltaT)}°C`
+              : `SYNERGY · ΔT ${Math.round(rail.deltaT)}°C`;
+            const midX = (x1 + x2) * 0.5;
+            const pillY = cfg.railCount === 1 ? y - 24 : y - 16;
+            ctx.fillStyle = 'rgba(20, 14, 10, 0.82)';
+            roundRect(ctx, midX - 66, pillY - 8, 132, 16, 4);
+            ctx.fill();
             ctx.fillStyle = '#ffe08a';
-            ctx.font = '700 11px Consolas, monospace';
+            ctx.font = '700 10px Consolas, monospace';
             ctx.textAlign = 'center';
-            ctx.fillText(`GRADIENT ΔT ${Math.round(rail.deltaT)}°C`, (x1 + x2) * 0.5, y - 24);
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, midX, pillY);
           }
         }
       }
 
-      // Short-circuit lightning arc between identical nodes
+      // Short-circuit lightning arc & diagnostic tag between identical nodes
       if (rail.shorted) {
         let x1 = Infinity;
         let x2 = -Infinity;
         let count = 0;
+        let conflictPol = 1;
         for (let i = 0; i < sim.nodes.length; i++) {
           const n = sim.nodes[i];
           if (n.rail === rail.index && n.shorted) {
             if (n.x < x1) x1 = n.x;
             if (n.x > x2) x2 = n.x;
+            conflictPol = n.polarity;
             count++;
           }
         }
@@ -2889,6 +2954,22 @@
           }
           ctx.lineTo(x2, y);
           ctx.stroke();
+
+          if (sim.state === STATES.PLAYING) {
+            const midX = (x1 + x2) * 0.5;
+            const sym = conflictPol === 1 ? '+' : '−';
+            ctx.fillStyle = 'rgba(130, 20, 20, 0.92)';
+            ctx.strokeStyle = 'rgba(255, 132, 118, 0.85)';
+            ctx.lineWidth = 1;
+            roundRect(ctx, midX - 66, y - 24, 132, 16, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#ffe0db';
+            ctx.font = '700 9px Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`SHORT (${sym}/${sym}) · HALTED`, midX, y - 16);
+          }
         }
       }
 
@@ -3069,9 +3150,9 @@
         ctx.fill();
       }
 
-      // Temperature arc ring around outer rim
+      // Temperature arc ring around outer rim (cool cyan -> warm gold -> hot ember)
       if (tempNorm > 0.02) {
-        ctx.strokeStyle = tempNorm > 0.6 ? '#ff6b2b' : '#ffd166';
+        ctx.strokeStyle = tempNorm > 0.65 ? '#ff6b2b' : tempNorm > 0.25 ? '#ffd166' : '#5fd4e8';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(node.x, node.y, r + 3.5, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * tempNorm);
@@ -3137,7 +3218,7 @@
         // Node Telemetry Pill (Temperature State & Harvested Energy Value)
         // Flip below Rail 1 nodes if placing above would collide with the node-strip / top HUD
         if (sim.level.railCount === 1 || isSelected || isHovered || node.inPlume || node.shorted || node.dampened) {
-          const pillW = 114;
+          const pillW = 124;
           const pillH = 28;
           const pillX = Math.max(STAGE.left - 14, Math.min(STAGE.right - pillW + 14, node.x - pillW * 0.5));
           const placeAbove = node.y - r - 40 >= 138 || sim.level.railCount === 1;
@@ -3166,12 +3247,16 @@
             ctx.fillStyle = '#d7a8ff';
             ctx.fillText('DAMPENED · MUTED', pillCenterX, pillY + 9);
           } else {
+            const trendGlyph = node.tempTrend > 0 ? ' ▲' : node.tempTrend < 0 ? ' ▼' : '';
             ctx.fillStyle = tempNorm > 0.6 ? '#ff9654' : tempNorm > 0.2 ? '#ffd166' : '#8fd8e8';
-            ctx.fillText(`${Math.round(node.temperature)}°C ${node.tempState}`, pillCenterX, pillY + 9);
+            ctx.fillText(`${Math.round(node.temperature)}°C ${node.tempState}${trendGlyph}`, pillCenterX, pillY + 9);
           }
 
-          ctx.fillStyle = '#f4ece1';
-          ctx.fillText(`${node.energy.toFixed(1)} TH · R${node.rail + 1}P${node.col + 1}`, pillCenterX, pillY + 21);
+          ctx.fillStyle = node.harvestRate > 0.05 ? '#ffe484' : '#f4ece1';
+          const pillDetail = node.harvestRate > 0.05
+            ? `+${node.harvestRate.toFixed(1)}/s · ${node.energy.toFixed(1)} TH`
+            : `${node.energy.toFixed(1)} TH · R${node.rail + 1}P${node.col + 1}`;
+          ctx.fillText(pillDetail, pillCenterX, pillY + 21);
         }
       }
     }

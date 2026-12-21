@@ -2822,12 +2822,14 @@
   // --------------------------------------------------------------------------
   // Input Handling (Mouse Drag/Click + Full Keyboard Control)
   // --------------------------------------------------------------------------
-  function findNodeAt(wx, wy) {
+  function findNodeAt(wx, wy, isTouch = false) {
+    const scale = sim.view.scale > 0 ? sim.view.scale : 1;
+    const minTouchWorldR = isTouch ? Math.min(52, 22 / scale) : 0;
     let bestNode = null;
     let bestDistSq = Infinity;
     for (let i = 0; i < sim.nodes.length; i++) {
       const n = sim.nodes[i];
-      const hitR = n.radius + 10;
+      const hitR = Math.max(n.radius + 10, minTouchWorldR);
       const dx = wx - n.x;
       const dy = wy - n.y;
       const dSq = dx * dx + dy * dy;
@@ -2894,14 +2896,16 @@
   function onPointerDown(e) {
     audio.unlock();
     if (sim.state !== STATES.PLAYING) return;
+    if (e.isPrimary === false) return;
     if (e.pointerType === 'mouse' && e.button !== undefined && e.button !== 0) return;
     if (typeof e.preventDefault === 'function') e.preventDefault();
     if (sim.draggingNodeId !== null) return;
 
+    const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
     const pt = screenToWorld(e.clientX, e.clientY);
     sim.pointerWorld = pt;
 
-    const hit = findNodeAt(pt.x, pt.y);
+    const hit = findNodeAt(pt.x, pt.y, isTouch);
     if (hit) {
       selectNodeById(hit.id);
       sim.draggingNodeId = hit.id;
@@ -2910,7 +2914,7 @@
       sim.dragOffset.x = hit.x - pt.x;
       sim.dragOffset.y = hit.y - pt.y;
       if (dom.canvas) {
-        dom.canvas.style.cursor = 'grabbing';
+        dom.canvas.style.cursor = isTouch ? 'default' : 'grabbing';
         if (sim.activePointerId !== null && typeof dom.canvas.setPointerCapture === 'function') {
           try { dom.canvas.setPointerCapture(sim.activePointerId); } catch (_) {}
         }
@@ -2919,11 +2923,13 @@
     }
 
     const railY0 = getRailY(0, sim.level.railCount);
+    const bandPadSingle = isTouch ? 64 : 56;
+    const bandPadMulti = isTouch ? 52 : 36;
     const inRailYBand = sim.level.railCount === 1
-      ? Math.abs(pt.y - railY0) <= 56
-      : pt.y >= STAGE.top - 36 && pt.y <= STAGE.bottom + 36;
+      ? Math.abs(pt.y - railY0) <= bandPadSingle
+      : pt.y >= STAGE.top - bandPadMulti && pt.y <= STAGE.bottom + bandPadMulti;
 
-    if (pt.x >= STAGE.left - 10 && pt.x <= STAGE.right + 10 && inRailYBand) {
+    if (pt.x >= STAGE.left - 14 && pt.x <= STAGE.right + 14 && inRailYBand) {
       const selected = getNodeById(sim.selectedNodeId);
       if (selected) {
         const slot = snapToGrid(pt.x, pt.y, sim.level.railCount, sim.level.colCount);
@@ -2942,19 +2948,27 @@
       if (sim.activePointerId !== null && e.pointerId !== undefined && e.pointerId !== sim.activePointerId) {
         return;
       }
+      if (e.pointerType === 'touch' && typeof e.preventDefault === 'function') {
+        e.preventDefault();
+      }
       const pt = screenToWorld(e.clientX, e.clientY);
       sim.pointerWorld = pt;
       const node = getNodeById(sim.draggingNodeId);
       if (node) {
         clampDragPosition(node, pt.x + sim.dragOffset.x, pt.y + sim.dragOffset.y);
       }
-      if (dom.canvas) dom.canvas.style.cursor = 'grabbing';
+      if (dom.canvas) dom.canvas.style.cursor = e.pointerType === 'touch' ? 'default' : 'grabbing';
+      return;
+    }
+
+    if (e.pointerType === 'touch') {
+      sim.hoveredNodeId = null;
       return;
     }
 
     const pt = screenToWorld(e.clientX, e.clientY);
     sim.pointerWorld = pt;
-    const hit = findNodeAt(pt.x, pt.y);
+    const hit = findNodeAt(pt.x, pt.y, false);
     sim.hoveredNodeId = hit ? hit.id : null;
     if (dom.canvas) dom.canvas.style.cursor = hit ? 'grab' : 'default';
   }
@@ -3131,6 +3145,7 @@
 
     if (dom.canvas) {
       dom.canvas.addEventListener('pointerdown', onPointerDown);
+      dom.canvas.addEventListener('lostpointercapture', onPointerUp);
       dom.canvas.addEventListener('contextmenu', (e) => {
         if (sim.state === STATES.PLAYING && typeof e.preventDefault === 'function') {
           e.preventDefault();

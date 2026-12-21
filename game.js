@@ -617,6 +617,8 @@
     staticDirty: true,
     orbNormal: null,
     orbSynergy: null,
+    emberGlowSprite: null,
+    goldGlowSprite: null,
     activeCols: []
   };
 
@@ -1607,9 +1609,21 @@
     sim.time += dt;
     sim.doorPulse = Math.max(0, sim.doorPulse - dt * 2.5);
 
-    // Ambient dust always drifts gently outside pause stasis
-    for (const d of sim.ambientDust) {
-      d.y += d.vy * dt;
+    // Ambient dust drifts gently outside pause stasis & rises slightly faster in active ember thermal currents
+    const thermalDraftBoost = prefersReducedMotion ? 1.0 : 1.38;
+    for (let i = 0; i < sim.ambientDust.length; i++) {
+      const d = sim.ambientDust[i];
+      let vyMult = 1.0;
+      if (sim.state === STATES.PLAYING && d.y > STAGE.top - 40 && d.y < STAGE.hearthY + 20) {
+        for (let hIdx = 0; hIdx < sim.hearths.length; hIdx++) {
+          const h = sim.hearths[hIdx];
+          if (h.intensity > 0.08 && Math.abs(d.x - h.x) < h.widthPx * 0.6) {
+            vyMult = thermalDraftBoost;
+            break;
+          }
+        }
+      }
+      d.y += d.vy * vyMult * dt;
       d.x += (d.vx + Math.sin(sim.time * 0.8 + d.phase) * 5) * dt;
       if (d.y < -10) {
         d.y = WORLD_H + 10;
@@ -1997,7 +2011,10 @@
   }
 
   function ensureOrbSprites() {
-    if (renderCache.orbNormal && renderCache.orbSynergy) return;
+    if (renderCache.orbNormal && renderCache.orbSynergy &&
+        renderCache.emberGlowSprite && renderCache.goldGlowSprite) {
+      return;
+    }
     const buildOrb = (midColor) => {
       const size = 72;
       const off = createOffscreenCanvas(size, size);
@@ -2014,8 +2031,38 @@
       oCtx.fill();
       return off.canvas;
     };
-    renderCache.orbNormal = buildOrb('#ffaa3b');
-    renderCache.orbSynergy = buildOrb('#ffd166');
+    const buildBloom = (innerRgba, midRgba, outerRgba) => {
+      const size = 96;
+      const off = createOffscreenCanvas(size, size);
+      if (!off) return null;
+      const oCtx = off.ctx;
+      const half = size * 0.5;
+      const grad = oCtx.createRadialGradient(half, half, 2, half, half, half);
+      grad.addColorStop(0, innerRgba);
+      grad.addColorStop(0.42, midRgba);
+      grad.addColorStop(1, outerRgba);
+      oCtx.fillStyle = grad;
+      oCtx.beginPath();
+      oCtx.arc(half, half, half, 0, Math.PI * 2);
+      oCtx.fill();
+      return off.canvas;
+    };
+    if (!renderCache.orbNormal) renderCache.orbNormal = buildOrb('#ffaa3b');
+    if (!renderCache.orbSynergy) renderCache.orbSynergy = buildOrb('#ffd166');
+    if (!renderCache.emberGlowSprite) {
+      renderCache.emberGlowSprite = buildBloom(
+        'rgba(255, 206, 108, 0.58)',
+        'rgba(255, 110, 32, 0.24)',
+        'rgba(255, 64, 12, 0)'
+      );
+    }
+    if (!renderCache.goldGlowSprite) {
+      renderCache.goldGlowSprite = buildBloom(
+        'rgba(255, 244, 185, 0.55)',
+        'rgba(255, 202, 86, 0.22)',
+        'rgba(255, 175, 45, 0)'
+      );
+    }
   }
 
   function drawStaticArchitecture(targetCtx, railCount) {
@@ -2314,6 +2361,7 @@
   }
 
   function renderAmphitheaterArchitecture() {
+    ensureOrbSprites();
     const railCount = sim.level.railCount;
     if (ensureStaticLayer(sim.view.dpr, railCount) && renderCache.staticCanvas) {
       ctx.drawImage(renderCache.staticCanvas, 0, 0, WORLD_W, WORLD_H);
@@ -2321,12 +2369,67 @@
       drawStaticArchitecture(ctx, railCount);
     }
 
-    // Dynamic conduit cable & armored sleeves connecting rail bus to Auxiliary Door
     const topBound = railCount === 1 ? getRailY(0, 1) - 64 : STAGE.top - 30;
     const botBound = railCount === 1 ? getRailY(0, 1) + 64 : STAGE.bottom + 34;
     const busMidY = (topBound + botBound) * 0.5;
-    const energyRatio = sim.level.energyTarget > 0 ? Math.min(1, sim.doorEnergy / sim.level.energyTarget) : 0;
+    const energyRatio = sim.level.energyTarget > 0 ? Math.min(1, Math.max(0, sim.doorEnergy / sim.level.energyTarget)) : 0;
 
+    // Subtle event-responsive amphitheater illumination washes (cached texture blits)
+    let totalIntensity = 0;
+    for (let i = 0; i < sim.hearths.length; i++) {
+      totalIntensity += sim.state === STATES.MENU ? 0.72 : sim.hearths[i].intensity;
+    }
+    const avgHeat = sim.hearths.length > 0 ? Math.min(1, totalIntensity / sim.hearths.length) : 0;
+    const ambientPulse = prefersReducedMotion ? 1.0 : (0.9 + 0.1 * Math.sin(sim.time * 1.8));
+    let anyShort = false;
+    let synergyCount = 0;
+    for (let i = 0; i < sim.rails.length; i++) {
+      if (sim.rails[i].shorted) anyShort = true;
+      if (sim.rails[i].synergy) synergyCount++;
+    }
+
+    ctx.save();
+    if (renderCache.emberGlowSprite && avgHeat > 0.03) {
+      ctx.globalAlpha = Math.min(0.42, avgHeat * 0.34 * ambientPulse);
+      for (let i = 0; i < sim.hearths.length; i++) {
+        const h = sim.hearths[i];
+        const hi = sim.state === STATES.MENU ? 0.7 : h.intensity;
+        if (hi <= 0.04) continue;
+        const glowSize = h.widthPx * 2.2;
+        ctx.drawImage(renderCache.emberGlowSprite, h.x - glowSize * 0.5, STAGE.hearthY - glowSize * 0.62, glowSize, glowSize);
+      }
+    }
+
+    // Golden synergy & door-activation bounce lighting
+    if (renderCache.goldGlowSprite && (synergyCount > 0 || energyRatio > 0.15 || sim.doorPulse > 0.05)) {
+      const synergyBoost = Math.min(0.32, synergyCount * 0.1 + energyRatio * 0.22 + sim.doorPulse * 0.15);
+      ctx.globalAlpha = synergyBoost;
+      ctx.drawImage(renderCache.goldGlowSprite, STAGE.doorX - 180, busMidY - 210, 340, 420);
+    }
+
+    // Gameplay-responsive perimeter warning glow during rail shorts or dampener clamp strikes
+    if (sim.state === STATES.PLAYING && anyShort) {
+      const warnAlpha = prefersReducedMotion ? 0.14 : (0.1 + 0.08 * Math.sin(sim.time * 12));
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = `rgba(255, 58, 42, ${warnAlpha})`;
+      ctx.fillRect(STAGE.left - 30, topBound, 24, botBound - topBound);
+      ctx.fillRect(STAGE.right - 4, topBound, 24, botBound - topBound);
+    } else if (sim.state === STATES.PLAYING && sim.dampenerPhaseState === 'CLAMPED') {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(196, 132, 255, 0.09)';
+      ctx.fillRect(STAGE.left - 28, topBound, 16, botBound - topBound);
+    }
+
+    // Warm thermal rim reflection on inner faces of cast-bronze pylons
+    if (avgHeat > 0.05) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = `rgba(255, 198, 112, ${0.14 * avgHeat * ambientPulse})`;
+      ctx.fillRect(STAGE.left + 2, topBound + 10, 2.5, botBound - topBound - 20);
+      ctx.fillRect(STAGE.right - 4.5, topBound + 10, 2.5, botBound - topBound - 20);
+    }
+    ctx.restore();
+
+    // Dynamic conduit cable & armored sleeves connecting rail bus to Auxiliary Door
     ctx.fillStyle = '#382216';
     ctx.strokeStyle = 'rgba(218, 150, 82, 0.45)';
     ctx.lineWidth = 1.2;
@@ -2349,13 +2452,24 @@
       ctx.fill();
     }
 
-    // Floating ambient golden motes
-    for (let i = 0; i < sim.ambientDust.length; i++) {
+    // Floating ambient golden motes (capped on compact screens to keep mobile fill-rate lean)
+    const maxDust = (sim.view.cssW <= 900 || sim.view.cssH <= 540)
+      ? Math.min(24, sim.ambientDust.length)
+      : sim.ambientDust.length;
+    for (let i = 0; i < maxDust; i++) {
       const d = sim.ambientDust[i];
-      ctx.fillStyle = `rgba(255, 210, 135, ${d.alpha})`;
+      const twinkle = prefersReducedMotion ? 0.85 : (0.62 + 0.38 * Math.sin(sim.time * 2.4 + d.phase));
+      const a = Math.max(0.05, Math.min(0.85, d.alpha * twinkle));
+      ctx.fillStyle = `rgba(255, 214, 142, ${a})`;
       ctx.beginPath();
       ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
       ctx.fill();
+      if (d.r > 2.3 && a > 0.32) {
+        ctx.fillStyle = `rgba(255, 240, 198, ${a * 0.38})`;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r * 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
@@ -2405,8 +2519,10 @@
         ctx.ellipse(h.x, STAGE.hearthY + 16, h.widthPx * 0.7, 14, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Lightweight rising thermal distortion shimmer ribbons
-        for (let r = 0; r < 3; r++) {
+        // Lightweight rising thermal distortion shimmer ribbons + convection haze arcs
+        const isCompact = sim.view.cssW <= 900 || sim.view.cssH <= 540;
+        const ribbonCount = prefersReducedMotion ? 1 : (isCompact ? 2 : 3);
+        for (let r = 0; r < ribbonCount; r++) {
           const offsetX = (r - 1) * 0.22 * h.widthPx;
           ctx.strokeStyle = r === 1
             ? `rgba(255, 224, 152, ${0.15 * intensity})`
@@ -2422,6 +2538,23 @@
             else ctx.lineTo(sx, sy);
           }
           ctx.stroke();
+        }
+
+        if (!prefersReducedMotion) {
+          const shimmerBands = isCompact ? 1 : 2;
+          ctx.lineWidth = 1.1;
+          for (let b = 0; b < shimmerBands; b++) {
+            const risePhase = (sim.time * 0.75 + h.phase + b * 0.5) % 1;
+            const shimmerY = STAGE.hearthY - 12 - risePhase * 68;
+            const shimmerAlpha = Math.sin(risePhase * Math.PI) * 0.22 * intensity;
+            const shimmerW = h.widthPx * (0.42 - risePhase * 0.14);
+            const driftX = Math.sin(sim.time * 4.5 + b * 2.2 + h.phase) * 6;
+            ctx.strokeStyle = `rgba(255, 220, 145, ${shimmerAlpha})`;
+            ctx.beginPath();
+            ctx.moveTo(h.x - shimmerW + driftX, shimmerY);
+            ctx.quadraticCurveTo(h.x + driftX, shimmerY - 4, h.x + shimmerW + driftX, shimmerY);
+            ctx.stroke();
+          }
         }
       }
 
@@ -2565,6 +2698,18 @@
       ctx.fill();
       ctx.stroke();
 
+      // Dynamic cylindrical specular glint illuminated by nearest active hearth
+      let tubeGlow = harvestingHere ? 0.38 : 0.1;
+      for (let hi = 0; hi < sim.hearths.length; hi++) {
+        const h = sim.hearths[hi];
+        const distRatio = Math.max(0, 1 - Math.abs(cx - h.x) / (h.widthPx * 1.1));
+        if (distRatio > 0) {
+          tubeGlow = Math.max(tubeGlow, distRatio * h.intensity * 0.34);
+        }
+      }
+      ctx.fillStyle = `rgba(255, 232, 175, ${tubeGlow})`;
+      ctx.fillRect(cx - pipeW * 0.22, pipeTop + 14, 2.5, Math.max(6, pipeLen - 28));
+
       // Acoustic resonator top aperture & stepped brass collars
       ctx.fillStyle = 'rgba(12, 7, 5, 0.7)';
       ctx.beginPath();
@@ -2625,6 +2770,31 @@
       // Top brushed-metal highlight edge
       ctx.fillStyle = rail.shorted ? 'rgba(255, 195, 180, 0.35)' : 'rgba(255, 245, 224, 0.32)';
       ctx.fillRect(STAGE.left, y - 5, w, 1.5);
+
+      // Warm underside metallic reflections directly above glowing ember hearths
+      if (!rail.shorted) {
+        for (let hi = 0; hi < sim.hearths.length; hi++) {
+          const h = sim.hearths[hi];
+          const hiInt = sim.state === STATES.MENU ? 0.65 : h.intensity;
+          if (hiInt <= 0.05) continue;
+          const span = h.widthPx * 0.9;
+          const rx = Math.max(STAGE.left, h.x - span * 0.5);
+          const rw = Math.min(STAGE.right, h.x + span * 0.5) - rx;
+          if (rw > 4) {
+            ctx.fillStyle = `rgba(255, 168, 72, ${0.26 * hiInt})`;
+            ctx.fillRect(rx, y + 3.2, rw, 1.8);
+          }
+        }
+      }
+
+      // Specular resonance glint sweep on active synergy or fresh node drop
+      if ((rail.synergy || rail.resonanceFlash > 0.04) && !rail.shorted && !prefersReducedMotion) {
+        const sweepW = 90;
+        const sweepX = STAGE.left + ((sim.time * 240 + rail.index * 130) % Math.max(100, w - sweepW));
+        const sweepAlpha = rail.resonanceFlash > 0.04 ? Math.min(0.42, rail.resonanceFlash * 0.38) : 0.16;
+        ctx.fillStyle = `rgba(255, 244, 196, ${sweepAlpha})`;
+        ctx.fillRect(sweepX, y - 4, sweepW, 2.2);
+      }
 
       ctx.strokeStyle = rail.synergy
         ? 'rgba(255, 224, 128, 0.85)'

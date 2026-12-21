@@ -8,8 +8,11 @@
 </head>
 <body>
   <div id="game-container" class="state-menu">
+    <!-- Visually-hidden screen reader live announcer -->
+    <div id="sr-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
     <!-- Main Interactive Canvas (renders atmospheric amphitheater in menu & full simulation in-game) -->
-    <canvas id="game-canvas" aria-label="Marimba Thermopile Percussion Amphitheater"></canvas>
+    <canvas id="game-canvas" role="img" aria-label="Marimba Thermopile interactive percussion amphitheater stage"></canvas>
 
     <!-- Game HUD (visible during active gameplay & pause) -->
     <header id="game-hud" class="hud hidden" aria-label="Game Heads-Up Display">
@@ -31,7 +34,7 @@
             <span id="hud-energy-value" class="meter-value">0 / 100 TH</span>
           </div>
           <div class="meter-track energy-track">
-            <div id="hud-energy-fill" class="meter-fill energy-fill" style="width: 0%;"></div>
+            <div id="hud-energy-fill" class="meter-fill energy-fill" role="progressbar" aria-label="Auxiliary Door thermal energy progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0 of 100 TH" style="width: 0%;"></div>
           </div>
         </div>
 
@@ -39,7 +42,7 @@
           <div class="mini-meter" title="Rail network stability — drops if identical charges share a rail or dampeners strike">
             <span class="mini-label">STABILITY</span>
             <div class="mini-track">
-              <div id="hud-stability-fill" class="mini-fill stability-fill" style="width: 100%;"></div>
+              <div id="hud-stability-fill" class="mini-fill stability-fill" role="progressbar" aria-label="Thermopile network stability" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" aria-valuetext="100%" style="width: 100%;"></div>
             </div>
             <span id="hud-stability-value" class="mini-value">100%</span>
           </div>
@@ -47,7 +50,7 @@
           <div class="mini-meter" title="Remaining thermal potential across cooling ember sources">
             <span class="mini-label">EMBER HEAT</span>
             <div class="mini-track">
-              <div id="hud-ember-fill" class="mini-fill ember-fill" style="width: 100%;"></div>
+              <div id="hud-ember-fill" class="mini-fill ember-fill" role="progressbar" aria-label="Remaining cooling ember heat" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" aria-valuetext="100%" style="width: 100%;"></div>
             </div>
             <span id="hud-ember-value" class="mini-value">100%</span>
           </div>
@@ -59,13 +62,13 @@
       </div>
 
       <div class="hud-group hud-controls">
-        <button id="btn-flip-polarity" class="hud-btn" type="button" title="Invert selected node charge polarity (Space)">Flip Charge</button>
-        <button id="btn-mute" class="hud-btn icon-btn" type="button" title="Toggle Acoustic Audio (M)" aria-label="Toggle Sound">
+        <button id="btn-flip-polarity" class="hud-btn" type="button" title="Invert selected node charge polarity (Space)" aria-label="Flip selected node charge polarity (Space)">Flip Charge</button>
+        <button id="btn-mute" class="hud-btn icon-btn" type="button" title="Toggle Acoustic Audio (M)" aria-label="Toggle sound, currently on" aria-pressed="true">
           <span id="mute-icon">♪ ON</span>
         </button>
-        <button id="btn-hud-help" class="hud-btn" type="button" title="View Instructions (H)">Rules</button>
-        <button id="btn-pause" class="hud-btn" type="button" title="Pause Simulation (P / Esc)">Pause</button>
-        <button id="btn-restart" class="hud-btn accent-btn" type="button" title="Instant Restart (R)">Restart</button>
+        <button id="btn-hud-help" class="hud-btn" type="button" title="View Instructions (H)" aria-label="Open rules and controls manual (H)">Rules</button>
+        <button id="btn-pause" class="hud-btn" type="button" title="Pause Simulation (P / Esc)" aria-label="Pause simulation (P or Escape)">Pause</button>
+        <button id="btn-restart" class="hud-btn accent-btn" type="button" title="Instant Restart (R)" aria-label="Restart current level (R)">Restart</button>
       </div>
     </header>
 
@@ -102,7 +105,7 @@
             <span>SELECT AMPHITHEATER CHAMBER</span>
           </div>
           <div id="level-cards" class="level-cards">
-            <button type="button" class="level-card selected" data-level="0" id="select-level-1">
+            <button type="button" class="level-card selected" data-level="0" id="select-level-1" aria-pressed="true">
               <div class="level-card-header">
                 <span class="level-badge">LEVEL 01</span>
                 <span class="difficulty-tag">INTRODUCTORY</span>
@@ -116,7 +119,7 @@
               </div>
             </button>
 
-            <button type="button" class="level-card" data-level="1" id="select-level-2">
+            <button type="button" class="level-card" data-level="1" id="select-level-2" aria-pressed="false">
               <div class="level-card-header">
                 <span class="level-badge">LEVEL 02</span>
                 <span class="difficulty-tag advanced">OFF-BEAT HAZARDS</span>
@@ -140,7 +143,7 @@
           <button id="btn-how-to-play" class="secondary-btn" type="button">
             HOW TO PLAY
           </button>
-          <button id="btn-menu-mute" class="ghost-btn" type="button" title="Toggle Sound (M)">
+          <button id="btn-menu-mute" class="ghost-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle sound, currently on" aria-pressed="true">
             SOUND: ON
           </button>
         </div>
@@ -148,7 +151,7 @@
     </main>
 
     <!-- Instructions Panel -->
-    <section id="instructions-panel" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="instructions-title">
+    <section id="instructions-panel" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="instructions-title" aria-hidden="true">
       <div class="modal-card instructions-card">
         <div class="modal-header">
           <div>
@@ -191,10 +194,10 @@
         <div class="controls-legend">
           <h3>Controls</h3>
           <div class="controls-list">
-            <div><span class="ctrl-key">Mouse Drag / Click</span> Move nodes along permitted rail slots</div>
+            <div><span class="ctrl-key">Drag / Tap</span> Move nodes along permitted rail slots</div>
             <div><span class="ctrl-key">Tab / 1&ndash;6</span> Cycle or pick a specific thermopile node</div>
             <div><span class="ctrl-key">W A S D / Arrows</span> Move node &nbsp;&bull;&nbsp; <span class="ctrl-key">Space</span> Flip charge</div>
-            <div><span class="ctrl-key">P / Esc</span> Pause simulation &nbsp;&bull;&nbsp; <span class="ctrl-key">R</span> Instant restart</div>
+            <div><span class="ctrl-key">P / Esc</span> Pause &nbsp;&bull;&nbsp; <span class="ctrl-key">R</span> Restart &nbsp;&bull;&nbsp; <span class="ctrl-key">H</span> Rules &nbsp;&bull;&nbsp; <span class="ctrl-key">M</span> Mute</div>
           </div>
         </div>
 
@@ -205,11 +208,11 @@
     </section>
 
     <!-- Pause Overlay -->
-    <section id="pause-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+    <section id="pause-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title" aria-describedby="pause-desc" aria-hidden="true">
       <div class="modal-card compact-card">
         <span class="modal-eyebrow">SIMULATION SUSPENDED</span>
         <h2 id="pause-title">Amphitheater Paused</h2>
-        <p class="modal-subtext">Thermal resonance and ember decay are held in stasis.</p>
+        <p id="pause-desc" class="modal-subtext">Thermal resonance and ember decay are held in stasis.</p>
         <div class="modal-actions-vertical">
           <button id="btn-resume" class="primary-btn" type="button">RESUME SIMULATION</button>
           <button id="btn-pause-restart" class="secondary-btn" type="button">RESTART CHAMBER</button>
@@ -219,7 +222,7 @@
     </section>
 
     <!-- Game Completion Overlay (Win / Lose) -->
-    <section id="completion-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="completion-title">
+    <section id="completion-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="completion-title" aria-describedby="completion-message" aria-hidden="true">
       <div id="completion-card" class="modal-card completion-card">
         <span id="completion-eyebrow" class="modal-eyebrow">CHAMBER REPORT</span>
         <h2 id="completion-title">Auxiliary Door Powered</h2>

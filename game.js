@@ -109,6 +109,7 @@
   // --------------------------------------------------------------------------
   const dom = {
     container: document.getElementById('game-container'),
+    srAnnouncer: document.getElementById('sr-announcer'),
     canvas: document.getElementById('game-canvas'),
     hud: document.getElementById('game-hud'),
     hudFooter: document.getElementById('hud-footer'),
@@ -164,6 +165,27 @@
   function blurIfPointerActivated(event, el) {
     if (el && event && event.detail > 0 && typeof el.blur === 'function') {
       el.blur();
+    }
+  }
+
+  function setAriaAttr(el, name, value) {
+    if (el && typeof el.setAttribute === 'function') {
+      el.setAttribute(name, String(value));
+    }
+  }
+
+  function safeFocus(el) {
+    if (el && typeof el.focus === 'function') {
+      try { el.focus({ preventScroll: true }); } catch (_) { try { el.focus(); } catch (__) {} }
+    }
+  }
+
+  let lastAnnouncement = '';
+  function announce(message) {
+    if (!message || message === lastAnnouncement) return;
+    lastAnnouncement = message;
+    if (dom.srAnnouncer) {
+      dom.srAnnouncer.textContent = message;
     }
   }
 
@@ -281,6 +303,12 @@
       this.enabled = !this.enabled;
       if (dom.muteIcon) dom.muteIcon.textContent = this.enabled ? '♪ ON' : '♪ OFF';
       if (dom.btnMenuMute) dom.btnMenuMute.textContent = this.enabled ? 'SOUND: ON' : 'SOUND: OFF';
+      const muteLabel = this.enabled ? 'Toggle sound, currently on' : 'Toggle sound, currently muted';
+      setAriaAttr(dom.btnMute, 'aria-pressed', this.enabled);
+      setAriaAttr(dom.btnMute, 'aria-label', muteLabel);
+      setAriaAttr(dom.btnMenuMute, 'aria-pressed', this.enabled);
+      setAriaAttr(dom.btnMenuMute, 'aria-label', muteLabel);
+      announce(this.enabled ? 'Sound enabled' : 'Sound muted');
       try {
         if (this.masterGain && this.masterGain.gain && this.ctx) {
           this.masterGain.gain.setValueAtTime(this.enabled ? 1 : 0, this.ctx.currentTime || 0);
@@ -950,6 +978,8 @@
   // --------------------------------------------------------------------------
   // State Transitions & UI Management
   // --------------------------------------------------------------------------
+  let lastFocusBeforeModal = null;
+
   function setGameState(nextState) {
     const allowed = VALID_TRANSITIONS[sim.state];
     if (!allowed || !allowed.has(nextState)) {
@@ -965,29 +995,58 @@
     }
     if (nextState === STATES.MENU || nextState === STATES.WIN || nextState === STATES.LOSE) {
       sim.pausedByInstructions = false;
-      if (dom.instructionsPanel) dom.instructionsPanel.classList.add('hidden');
+      if (dom.instructionsPanel) {
+        dom.instructionsPanel.classList.add('hidden');
+        setAriaAttr(dom.instructionsPanel, 'aria-hidden', true);
+      }
     }
 
+    const prevState = sim.state;
     sim.state = nextState;
 
     if (dom.container) {
       dom.container.className = `state-${nextState.toLowerCase()}`;
     }
-    if (dom.mainMenu) dom.mainMenu.classList.toggle('hidden', nextState !== STATES.MENU);
-    if (dom.hud) dom.hud.classList.toggle('hidden', nextState === STATES.MENU);
+    if (dom.mainMenu) {
+      dom.mainMenu.classList.toggle('hidden', nextState !== STATES.MENU);
+      setAriaAttr(dom.mainMenu, 'aria-hidden', nextState !== STATES.MENU);
+    }
+    if (dom.hud) {
+      dom.hud.classList.toggle('hidden', nextState === STATES.MENU);
+      setAriaAttr(dom.hud, 'aria-hidden', nextState === STATES.MENU);
+    }
     if (dom.nodeStrip) dom.nodeStrip.classList.toggle('hidden', nextState !== STATES.PLAYING);
     if (dom.hudFooter) dom.hudFooter.classList.toggle('hidden', nextState !== STATES.PLAYING);
-    if (dom.pauseOverlay) dom.pauseOverlay.classList.toggle('hidden', nextState !== STATES.PAUSED || sim.pausedByInstructions);
+    if (dom.pauseOverlay) {
+      const pauseHidden = nextState !== STATES.PAUSED || sim.pausedByInstructions;
+      dom.pauseOverlay.classList.toggle('hidden', pauseHidden);
+      setAriaAttr(dom.pauseOverlay, 'aria-hidden', pauseHidden);
+      if (!pauseHidden && prevState === STATES.PLAYING) {
+        safeFocus(dom.btnResume);
+      }
+    }
 
     if (dom.btnPause) {
       dom.btnPause.textContent = nextState === STATES.PAUSED ? 'Resume' : 'Pause';
+      setAriaAttr(dom.btnPause, 'aria-label', nextState === STATES.PAUSED ? 'Resume simulation (P or Escape)' : 'Pause simulation (P or Escape)');
     }
 
     const isEnded = nextState === STATES.WIN || nextState === STATES.LOSE;
-    if (dom.completionOverlay) dom.completionOverlay.classList.toggle('hidden', !isEnded);
+    if (dom.completionOverlay) {
+      dom.completionOverlay.classList.toggle('hidden', !isEnded);
+      setAriaAttr(dom.completionOverlay, 'aria-hidden', !isEnded);
+    }
     if (!isEnded && dom.completionCard) {
       dom.completionCard.classList.remove('victory-theme');
       dom.completionCard.classList.remove('defeat-theme');
+    }
+
+    if (nextState === STATES.PAUSED && !sim.pausedByInstructions) {
+      announce('Simulation paused');
+    } else if (nextState === STATES.PLAYING && prevState === STATES.PAUSED) {
+      announce('Simulation resumed');
+    } else if (nextState === STATES.MENU && prevState !== STATES.MENU) {
+      announce('Returned to main menu');
     }
 
     // Recompute viewport safe-area alignment when HUD visibility changes
@@ -997,14 +1056,19 @@
 
   function startSelectedLevel(levelIdx = sim.selectedLevelIndex) {
     audio.unlock();
-    if (dom.instructionsPanel) dom.instructionsPanel.classList.add('hidden');
+    if (dom.instructionsPanel) {
+      dom.instructionsPanel.classList.add('hidden');
+      setAriaAttr(dom.instructionsPanel, 'aria-hidden', true);
+    }
     loadLevel(levelIdx);
     setGameState(STATES.PLAYING);
+    announce(`Level ${sim.level.code} ${sim.level.name} started. Target ${sim.level.energyTarget} TH.`);
     audio.playMarimba(0, sim.level.railCount, 0.12, 0);
   }
 
   function openInstructions(fromGameplay) {
     if (sim.state === STATES.WIN || sim.state === STATES.LOSE) return;
+    lastFocusBeforeModal = typeof document !== 'undefined' ? document.activeElement : null;
     if (fromGameplay && sim.state === STATES.PLAYING) {
       sim.pausedByInstructions = true;
       setGameState(STATES.PAUSED);
@@ -1013,16 +1077,29 @@
     } else {
       return;
     }
-    if (dom.instructionsPanel) dom.instructionsPanel.classList.remove('hidden');
+    if (dom.instructionsPanel) {
+      dom.instructionsPanel.classList.remove('hidden');
+      setAriaAttr(dom.instructionsPanel, 'aria-hidden', false);
+      safeFocus(dom.btnCloseInstructions);
+      announce('Instructions manual opened');
+    }
   }
 
   function closeInstructions() {
-    if (dom.instructionsPanel) dom.instructionsPanel.classList.add('hidden');
+    if (dom.instructionsPanel) {
+      dom.instructionsPanel.classList.add('hidden');
+      setAriaAttr(dom.instructionsPanel, 'aria-hidden', true);
+    }
     if (sim.pausedByInstructions && sim.state === STATES.PAUSED) {
       sim.pausedByInstructions = false;
       setGameState(STATES.PLAYING);
     } else {
       sim.pausedByInstructions = false;
+    }
+    announce('Instructions closed');
+    if (lastFocusBeforeModal) {
+      safeFocus(lastFocusBeforeModal);
+      lastFocusBeforeModal = null;
     }
   }
 
@@ -1080,6 +1157,8 @@
       }
       const hasNext = sim.selectedLevelIndex < LEVELS.length - 1;
       if (dom.btnNextLevel) dom.btnNextLevel.classList.toggle('hidden', !hasNext);
+      announce(`Level ${lvlNum} completed. Final energy ${energyTarget} TH, stability ${finalStabilityRounded} percent.`);
+      safeFocus(hasNext ? dom.btnNextLevel : dom.btnCompletionRestart);
       audio.playDoorUnlock();
       audio.playVictoryChord();
     } else {
@@ -1087,6 +1166,8 @@
       if (dom.completionTitle) dom.completionTitle.textContent = 'Thermopile Collapse';
       if (dom.completionMessage) dom.completionMessage.textContent = reasonText;
       if (dom.btnNextLevel) dom.btnNextLevel.classList.add('hidden');
+      announce(`Thermopile collapse. ${reasonText}`);
+      safeFocus(dom.btnCompletionRestart);
       const burstLimit = prefersReducedMotion ? 4 : 10;
       let emitted = 0;
       for (let i = 0; i < sim.nodes.length && emitted < burstLimit; i++) {
@@ -1141,16 +1222,27 @@
     if (hudKey === sim.lastHudKey) return;
     sim.lastHudKey = hudKey;
 
-    if (dom.energyFill) dom.energyFill.style.width = `${energyPct.toFixed(1)}%`;
+    if (dom.energyFill) {
+      dom.energyFill.style.width = `${energyPct.toFixed(1)}%`;
+      setAriaAttr(dom.energyFill, 'aria-valuemax', target);
+      setAriaAttr(dom.energyFill, 'aria-valuenow', energyRounded);
+      setAriaAttr(dom.energyFill, 'aria-valuetext', `${energyRounded} of ${target} TH`);
+    }
     if (dom.energyValue) dom.energyValue.textContent = `${energyRounded} / ${target} TH`;
 
     if (dom.stabilityFill) {
       dom.stabilityFill.style.width = `${stabilityPct.toFixed(1)}%`;
       dom.stabilityFill.classList.toggle('warning', stabilityPct < 38);
+      setAriaAttr(dom.stabilityFill, 'aria-valuenow', stabilityRounded);
+      setAriaAttr(dom.stabilityFill, 'aria-valuetext', `${stabilityRounded}%`);
     }
     if (dom.stabilityValue) dom.stabilityValue.textContent = `${stabilityRounded}%`;
 
-    if (dom.emberFill) dom.emberFill.style.width = `${emberPct.toFixed(1)}%`;
+    if (dom.emberFill) {
+      dom.emberFill.style.width = `${emberPct.toFixed(1)}%`;
+      setAriaAttr(dom.emberFill, 'aria-valuenow', emberRounded);
+      setAriaAttr(dom.emberFill, 'aria-valuetext', `${emberRounded}%`);
+    }
     if (dom.emberValue) dom.emberValue.textContent = `${emberRounded}%`;
 
     if (dom.networkStatus) {
@@ -1179,16 +1271,20 @@
     if (dom.btnFlipPolarity && selectedNode) {
       const curSym = selectedNode.polarity === 1 ? '+' : '−';
       const nextSym = selectedNode.polarity === 1 ? '−' : '+';
-      dom.btnFlipPolarity.title = `Invert Node #${selectedNode.label} charge (${curSym} → ${nextSym}) [Space]`;
+      const label = `Invert Node #${selectedNode.label} charge (${curSym} → ${nextSym}) [Space]`;
+      dom.btnFlipPolarity.title = label;
+      setAriaAttr(dom.btnFlipPolarity, 'aria-label', label);
     }
 
     // Update Node Status Strip chips
     for (const node of sim.nodes) {
       if (!node._chipEl) continue;
       const isPos = node.polarity === 1;
-      node._chipEl.classList.toggle('selected', sim.selectedNodeId === node.id);
+      const isSel = sim.selectedNodeId === node.id;
+      node._chipEl.classList.toggle('selected', isSel);
       node._chipEl.classList.toggle('shorted', node.shorted);
       node._chipEl.classList.toggle('dampened', node.dampened);
+      setAriaAttr(node._chipEl, 'aria-pressed', isSel);
       node._chipPol.className = `chip-pol ${isPos ? 'pos' : 'neg'}`;
       node._chipPol.textContent = `#${node.label}${isPos ? '+' : '−'}`;
       const statusTag = node.shorted
@@ -1197,18 +1293,26 @@
           ? ' MUTE'
           : '';
       node._chipMeta.textContent = `R${node.rail + 1}·P${node.col + 1} ${node.energy.toFixed(1)}TH${statusTag}`;
+      setAriaAttr(
+        node._chipEl,
+        'aria-label',
+        `Node ${node.label}, ${isPos ? 'positive' : 'negative'} charge, Rail ${node.rail + 1} Slot ${node.col + 1}, ${node.energy.toFixed(1)} TH${statusTag ? ', ' + statusTag.trim() : ''}`
+      );
     }
 
     if (dom.alertBanner) {
       if (anyShort) {
-        dom.alertBanner.textContent =
-          sim.level.railCount === 1
-            ? 'CHARGE-CONTACT SHORT — PRESS SPACE OR FLIP CHARGE SO NODES ARE (+) AND (−)'
-            : `CHARGE-CONTACT SHORT ON ${shortedLabels.join(', ')} — SEPARATE IDENTICAL CHARGES`;
+        const msg = sim.level.railCount === 1
+          ? 'CHARGE-CONTACT SHORT — PRESS SPACE OR FLIP CHARGE SO NODES ARE (+) AND (−)'
+          : `CHARGE-CONTACT SHORT ON ${shortedLabels.join(', ')} — SEPARATE IDENTICAL CHARGES`;
+        dom.alertBanner.textContent = msg;
         dom.alertBanner.classList.remove('hidden');
+        if (sim.state === STATES.PLAYING) announce(`Warning: ${msg}`);
       } else if (anyDampened) {
-        dom.alertBanner.textContent = 'ACOUSTIC DAMPENER CLAMP — REPOSITION NODE IMMEDIATELY';
+        const msg = 'ACOUSTIC DAMPENER CLAMP — REPOSITION NODE IMMEDIATELY';
+        dom.alertBanner.textContent = msg;
         dom.alertBanner.classList.remove('hidden');
+        if (sim.state === STATES.PLAYING) announce(`Warning: ${msg}`);
       } else {
         dom.alertBanner.classList.add('hidden');
       }
@@ -2769,7 +2873,7 @@
         ctx.stroke();
       }
 
-      // Recessed inner dark dielectric core plate for crisp polarity glyph
+      // Recessed inner dark dielectric core plate with non-color polarity shape cue
       const coreGrad = ctx.createRadialGradient(node.x - 2, node.y - 2, 1, node.x, node.y, r * 0.56);
       coreGrad.addColorStop(0, 'rgba(30, 22, 26, 0.92)');
       coreGrad.addColorStop(1, 'rgba(10, 7, 10, 0.94)');
@@ -2781,6 +2885,29 @@
       ctx.strokeStyle = node.shorted ? 'rgba(255, 107, 87, 0.45)' : isPos ? 'rgba(255, 209, 102, 0.35)' : 'rgba(124, 229, 247, 0.35)';
       ctx.lineWidth = 1;
       ctx.stroke();
+
+      if (!isPos && !node.shorted) {
+        // Double inner dashed ring distinguishes Cathode (−) by pattern as well as hue & symbol
+        ctx.strokeStyle = 'rgba(124, 229, 247, 0.5)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, r * 0.68, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (node.shorted) {
+        // Crossbar X hazard cue across outer rim so shorts never rely on red color alone
+        ctx.strokeStyle = '#ffd2cc';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(node.x - r * 0.85, node.y - r * 0.85);
+        ctx.lineTo(node.x - r * 0.55, node.y - r * 0.55);
+        ctx.moveTo(node.x + r * 0.85, node.y + r * 0.85);
+        ctx.lineTo(node.x + r * 0.55, node.y + r * 0.55);
+        ctx.stroke();
+      }
 
       ctx.fillStyle = node.shorted ? '#ffb4a8' : isPos ? '#ffd166' : '#85ebff';
       ctx.font = '800 22px Consolas, monospace';
@@ -2914,6 +3041,16 @@
         ctx.fillStyle = `rgba(255, 110, 64, ${blink * 0.32})`;
         ctx.fill();
 
+        // Diagonal hazard hash marks (non-color cue for incoming dampener clamp zone)
+        ctx.strokeStyle = 'rgba(255, 188, 128, 0.42)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let hx = x + 14; hx < x + d.w - 14; hx += 18) {
+          ctx.moveTo(hx - 6, y + 14);
+          ctx.lineTo(hx + 6, y - 14);
+        }
+        ctx.stroke();
+
         // Telegraph countdown bar across top of zone
         ctx.fillStyle = 'rgba(18, 12, 14, 0.85)';
         roundRect(ctx, x + 8, y - 28, d.w - 16, 5, 2);
@@ -2971,6 +3108,11 @@
         if (d.state === 'CLAMPED') {
           ctx.fillStyle = 'rgba(255, 92, 92, 0.28)';
           ctx.fillRect(x, y - 10, d.w, 20);
+          ctx.fillStyle = '#ffe6e2';
+          ctx.font = '700 9px Consolas, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('CLAMPED', d.x, y);
         }
       }
     }
@@ -3662,7 +3804,11 @@
         const idx = Number(card.dataset.level);
         if (!Number.isInteger(idx) || idx < 0 || idx >= LEVELS.length) return;
         sim.selectedLevelIndex = idx;
-        dom.levelCards.forEach((c) => c.classList.toggle('selected', c === card));
+        dom.levelCards.forEach((c) => {
+          const sel = c === card;
+          c.classList.toggle('selected', sel);
+          setAriaAttr(c, 'aria-pressed', sel);
+        });
         loadLevel(idx);
       });
     });
@@ -3741,7 +3887,11 @@
       if (sim.state !== STATES.WIN) return;
       audio.playUiClick();
       const nextIdx = Math.min(LEVELS.length - 1, sim.selectedLevelIndex + 1);
-      dom.levelCards.forEach((c) => c.classList.toggle('selected', Number(c.dataset.level) === nextIdx));
+      dom.levelCards.forEach((c) => {
+        const sel = Number(c.dataset.level) === nextIdx;
+        c.classList.toggle('selected', sel);
+        setAriaAttr(c, 'aria-pressed', sel);
+      });
       startSelectedLevel(nextIdx);
     });
     onClick(dom.btnCompletionRestart, () => {

@@ -27,9 +27,9 @@
   --danger: #ff4747;
   --danger-bg: rgba(180, 30, 30, 0.28);
 
-  --text-main: #f4ece1;
-  --text-muted: #b7a695;
-  --text-dim: #7f6f62;
+  --text-main: #f7efe5;
+  --text-muted: #cbb9a7;
+  --text-dim: #9e8c7d;
 
   --border-bronze: rgba(205, 133, 63, 0.34);
   --border-bright: rgba(255, 209, 102, 0.55);
@@ -74,6 +74,18 @@ button {
 
 .hidden {
   display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* ==========================================================================
@@ -150,15 +162,24 @@ button {
 }
 
 .network-badge.synergy {
-  border-color: rgba(255, 209, 102, 0.65);
-  background: rgba(94, 62, 18, 0.65);
-  color: #ffe394;
+  border-color: rgba(255, 209, 102, 0.72);
+  background: rgba(94, 62, 18, 0.72);
+  color: #ffe8a6;
+}
+
+.network-badge.synergy::before {
+  content: '⚡ ';
 }
 
 .network-badge.danger {
-  border-color: rgba(255, 92, 74, 0.78);
-  background: rgba(135, 26, 24, 0.75);
-  color: #ffd0c9;
+  border-color: rgba(255, 118, 102, 0.88);
+  border-style: dashed;
+  background: rgba(135, 26, 24, 0.82);
+  color: #ffe2de;
+}
+
+.network-badge.danger::before {
+  content: '⚠ ';
 }
 
 .hud-eyebrow {
@@ -306,17 +327,21 @@ button {
   width: max-content;
   max-width: calc(100vw - 24px);
   padding: 6px 14px;
-  background: rgba(145, 22, 22, 0.94);
-  border: 1px solid #ff6b6b;
+  background: rgba(145, 22, 22, 0.96);
+  border: 2px double #ff8880;
   border-radius: 999px;
   font-family: var(--font-mono);
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #fff2f2;
+  color: #fff5f5;
   white-space: nowrap;
   box-shadow: 0 6px 20px rgba(255, 50, 50, 0.45);
   animation: pulseAlert 0.75s ease-in-out infinite alternate;
+}
+
+.hud-alert::before {
+  content: '⚠ ';
 }
 
 @keyframes pulseAlert {
@@ -1022,9 +1047,13 @@ kbd {
 }
 
 /* Focus Accessibility */
-button:focus-visible {
-  outline: 2px solid var(--gold-thermal);
+button:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--gold-bright);
   outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(255, 209, 102, 0.3);
 }
 
 /* ==========================================================================

@@ -421,6 +421,7 @@
     // Input & Interaction
     selectedNodeId: 0,
     draggingNodeId: null,
+    activePointerId: null,
     hoveredNodeId: null,
     pointerWorld: { x: 0, y: 0 },
     dragOffset: { x: 0, y: 0 },
@@ -477,12 +478,27 @@
   function releaseDraggedNode() {
     if (sim.draggingNodeId === null) return;
     const node = getNodeById(sim.draggingNodeId);
+    const pointerId = sim.activePointerId;
     sim.draggingNodeId = null;
-    if (dom.canvas) dom.canvas.style.cursor = 'default';
+    sim.activePointerId = null;
+    if (dom.canvas) {
+      dom.canvas.style.cursor = 'default';
+      if (pointerId !== null && typeof dom.canvas.releasePointerCapture === 'function') {
+        try { dom.canvas.releasePointerCapture(pointerId); } catch (_) {}
+      }
+    }
     if (node) {
       const slot = snapToGrid(node.x, node.y, sim.level.railCount, sim.level.colCount);
       moveNodeTo(node, slot.rail, slot.col, true);
     }
+  }
+
+  function selectNodeById(nodeId) {
+    const node = getNodeById(nodeId);
+    if (!node) return null;
+    sim.selectedNodeId = node.id;
+    updateHUD();
+    return node;
   }
 
   function snapToGrid(wx, wy, railCount, colCount) {
@@ -567,6 +583,7 @@
     sim.emberRemaining = 100;
     sim.pausedByInstructions = false;
     sim.draggingNodeId = null;
+    sim.activePointerId = null;
     sim.hoveredNodeId = null;
     sim.selectedNodeId = 0;
     sim.energyStreams = [];
@@ -675,10 +692,8 @@
       btn.className = 'node-chip';
       btn.dataset.nodeId = String(node.id);
       btn.addEventListener('click', (e) => {
-        sim.selectedNodeId = node.id;
+        selectNodeById(node.id);
         blurIfPointerActivated(e, btn);
-        sim.lastHudKey = '';
-        updateHUD();
       });
 
       const polSpan = document.createElement('span');
@@ -984,9 +999,10 @@
   // Node Positioning & Polarity Actions
   // --------------------------------------------------------------------------
   function moveNodeTo(node, targetRail, targetCol, playSound = true) {
+    if (!node || !Number.isFinite(targetRail) || !Number.isFinite(targetCol)) return false;
     const cfg = sim.level;
-    const clampedRail = Math.max(0, Math.min(cfg.railCount - 1, targetRail));
-    const clampedCol = Math.max(0, Math.min(cfg.colCount - 1, targetCol));
+    const clampedRail = Math.max(0, Math.min(cfg.railCount - 1, Math.round(targetRail)));
+    const clampedCol = Math.max(0, Math.min(cfg.colCount - 1, Math.round(targetCol)));
 
     // Prevent two nodes from occupying the exact same rail slot
     let finalCol = clampedCol;
@@ -1012,6 +1028,12 @@
         }
         if (foundAlt) break;
       }
+      if (!foundAlt) {
+        // Rail is completely full; snap node back to its previous valid coordinates
+        node.targetX = getColX(node.col, cfg.colCount);
+        node.targetY = getRailY(node.rail, cfg.railCount);
+        return false;
+      }
     }
 
     const changed = node.rail !== clampedRail || node.col !== finalCol;
@@ -1020,12 +1042,16 @@
     node.targetX = getColX(finalCol, cfg.colCount);
     node.targetY = getRailY(clampedRail, cfg.railCount);
 
-    if (changed && playSound) {
-      audio.playMarimba(clampedRail, cfg.railCount, 0.13, finalCol);
-      if (sim.rails[clampedRail]) {
-        sim.rails[clampedRail].resonanceFlash = 1.0;
+    if (changed) {
+      updateHUD();
+      if (playSound) {
+        audio.playMarimba(clampedRail, cfg.railCount, 0.13, finalCol);
+        if (sim.rails[clampedRail]) {
+          sim.rails[clampedRail].resonanceFlash = 1.0;
+        }
       }
     }
+    return true;
   }
 
   function flipSelectedNodePolarity() {
@@ -1556,9 +1582,12 @@
     // uniformly fit the gameplay stage cleanly below the HUD without stretching or clipping.
     const worldSafeTop = 102;
     if (hudTopInset > 0 && offsetY + worldSafeTop * scale < hudTopInset) {
-      const footerSafe = dom.hudFooter && !dom.hudFooter.classList.contains('hidden') && (Number(dom.hudFooter.offsetHeight) || 0) > 0
-        ? (Number(dom.hudFooter.offsetHeight) + 14)
-        : 8;
+      const footerH = dom.hudFooter && !dom.hudFooter.classList.contains('hidden') ? (Number(dom.hudFooter.offsetHeight) || 0) : 0;
+      const stripBottomH = dom.nodeStrip && !dom.nodeStrip.classList.contains('hidden') && (Number(dom.nodeStrip.offsetTop) || 0) > cssH * 0.5
+        ? (Number(dom.nodeStrip.offsetHeight) || 0)
+        : 0;
+      const bottomBarH = Math.max(footerH, stripBottomH);
+      const footerSafe = bottomBarH > 0 ? bottomBarH + 14 : 8;
       const availH = Math.max(140, cssH - hudTopInset - footerSafe);
       const visibleWorldH = WORLD_H - worldSafeTop;
       scale = Math.max(0.01, Math.min(cssW / WORLD_W, availH / visibleWorldH));
@@ -1971,13 +2000,25 @@
       }
 
       if (isSelected) {
-        ctx.strokeStyle = 'rgba(255, 232, 160, 0.9)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([5, 4]);
+        const ringPulse = 1 + 0.06 * Math.sin(sim.time * 5);
+        ctx.strokeStyle = 'rgba(255, 232, 160, 0.95)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([6, 4]);
         ctx.beginPath();
-        ctx.arc(node.x, node.y, r + 8, 0, Math.PI * 2);
+        ctx.arc(node.x, node.y, (r + 9) * ringPulse, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
+
+        // Cardinal selection brackets for immediate distinction
+        const br = r + 13;
+        ctx.strokeStyle = '#fff1be';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(node.x - br, node.y - 4);
+        ctx.lineTo(node.x - br, node.y + 4);
+        ctx.moveTo(node.x + br, node.y - 4);
+        ctx.lineTo(node.x + br, node.y + 4);
+        ctx.stroke();
       }
 
       // Outer bronze-copper metallic housing
@@ -2430,36 +2471,67 @@
   // Input Handling (Mouse Drag/Click + Full Keyboard Control)
   // --------------------------------------------------------------------------
   function findNodeAt(wx, wy) {
-    for (let i = sim.nodes.length - 1; i >= 0; i--) {
+    let bestNode = null;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < sim.nodes.length; i++) {
       const n = sim.nodes[i];
+      const hitR = n.radius + 10;
       const dx = wx - n.x;
       const dy = wy - n.y;
-      if (dx * dx + dy * dy <= (n.radius + 9) * (n.radius + 9)) {
-        return n;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= hitR * hitR) {
+        if (dSq < bestDistSq || (Math.abs(dSq - bestDistSq) < 1 && n.id === sim.selectedNodeId)) {
+          bestDistSq = dSq;
+          bestNode = n;
+        }
       }
     }
-    return null;
+    return bestNode;
+  }
+
+  function clampDragPosition(node, rawX, rawY) {
+    const minX = getColX(0, sim.level.colCount) - 18;
+    const maxX = getColX(sim.level.colCount - 1, sim.level.colCount) + 18;
+    node.x = Math.max(minX, Math.min(maxX, rawX));
+    if (sim.level.railCount === 1) {
+      node.y = getRailY(0, 1);
+    } else {
+      node.y = Math.max(STAGE.top - 12, Math.min(STAGE.bottom + 12, rawY));
+    }
   }
 
   function onPointerDown(e) {
     audio.unlock();
     if (sim.state !== STATES.PLAYING) return;
+    if (e.pointerType === 'mouse' && e.button !== undefined && e.button !== 0) return;
+    if (sim.draggingNodeId !== null) return;
 
     const pt = screenToWorld(e.clientX, e.clientY);
     sim.pointerWorld = pt;
 
     const hit = findNodeAt(pt.x, pt.y);
     if (hit) {
-      sim.selectedNodeId = hit.id;
+      selectNodeById(hit.id);
       sim.draggingNodeId = hit.id;
+      sim.activePointerId = e.pointerId !== undefined ? e.pointerId : null;
+      sim.hoveredNodeId = null;
       sim.dragOffset.x = hit.x - pt.x;
       sim.dragOffset.y = hit.y - pt.y;
-      dom.canvas.style.cursor = 'grabbing';
+      if (dom.canvas) {
+        dom.canvas.style.cursor = 'grabbing';
+        if (sim.activePointerId !== null && typeof dom.canvas.setPointerCapture === 'function') {
+          try { dom.canvas.setPointerCapture(sim.activePointerId); } catch (_) {}
+        }
+      }
       return;
     }
 
-    if (pt.x >= STAGE.left - 10 && pt.x <= STAGE.right + 10 &&
-        pt.y >= STAGE.top - 40 && pt.y <= STAGE.bottom + 40) {
+    const railY0 = getRailY(0, sim.level.railCount);
+    const inRailYBand = sim.level.railCount === 1
+      ? Math.abs(pt.y - railY0) <= 56
+      : pt.y >= STAGE.top - 36 && pt.y <= STAGE.bottom + 36;
+
+    if (pt.x >= STAGE.left - 10 && pt.x <= STAGE.right + 10 && inRailYBand) {
       const selected = getNodeById(sim.selectedNodeId);
       if (selected) {
         const slot = snapToGrid(pt.x, pt.y, sim.level.railCount, sim.level.colCount);
@@ -2474,29 +2546,32 @@
       return;
     }
 
-    const pt = screenToWorld(e.clientX, e.clientY);
-    sim.pointerWorld = pt;
-
     if (sim.draggingNodeId !== null) {
+      if (sim.activePointerId !== null && e.pointerId !== undefined && e.pointerId !== sim.activePointerId) {
+        return;
+      }
+      const pt = screenToWorld(e.clientX, e.clientY);
+      sim.pointerWorld = pt;
       const node = getNodeById(sim.draggingNodeId);
       if (node) {
-        node.x = Math.max(STAGE.left, Math.min(STAGE.right, pt.x + sim.dragOffset.x));
-        if (sim.level.railCount === 1) {
-          node.y = getRailY(0, 1);
-        } else {
-          node.y = Math.max(STAGE.top - 20, Math.min(STAGE.bottom + 20, pt.y + sim.dragOffset.y));
-        }
+        clampDragPosition(node, pt.x + sim.dragOffset.x, pt.y + sim.dragOffset.y);
       }
       if (dom.canvas) dom.canvas.style.cursor = 'grabbing';
       return;
     }
 
+    const pt = screenToWorld(e.clientX, e.clientY);
+    sim.pointerWorld = pt;
     const hit = findNodeAt(pt.x, pt.y);
     sim.hoveredNodeId = hit ? hit.id : null;
     if (dom.canvas) dom.canvas.style.cursor = hit ? 'grab' : 'default';
   }
 
-  function onPointerUp() {
+  function onPointerUp(e) {
+    if (sim.draggingNodeId === null) return;
+    if (e && sim.activePointerId !== null && e.pointerId !== undefined && e.pointerId !== sim.activePointerId) {
+      return;
+    }
     releaseDraggedNode();
   }
 
@@ -2547,18 +2622,21 @@
 
     if (e.key === 'Tab') {
       e.preventDefault();
-      if (sim.nodes.length > 0) {
-        sim.selectedNodeId = (sim.selectedNodeId + 1) % sim.nodes.length;
+      if (sim.nodes.length > 0 && sim.draggingNodeId === null) {
+        const curIdx = Math.max(0, sim.nodes.findIndex((n) => n.id === sim.selectedNodeId));
+        const nextIdx = (curIdx + 1) % sim.nodes.length;
+        selectNodeById(sim.nodes[nextIdx].id);
       }
       return;
     }
 
     const num = parseInt(e.key, 10);
-    if (!Number.isNaN(num) && num >= 1 && num <= sim.nodes.length) {
-      sim.selectedNodeId = num - 1;
+    if (!Number.isNaN(num) && num >= 1 && num <= sim.nodes.length && sim.draggingNodeId === null) {
+      selectNodeById(sim.nodes[num - 1].id);
       return;
     }
 
+    if (sim.draggingNodeId !== null) return;
     const node = getNodeById(sim.selectedNodeId);
     if (!node) return;
 

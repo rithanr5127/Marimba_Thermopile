@@ -704,8 +704,19 @@
       }
     }
     if (node) {
+      const prevRail = node.rail;
+      const prevCol = node.col;
       const slot = snapToGrid(node.x, node.y, sim.level.railCount, sim.level.colCount);
       moveNodeTo(node, slot.rail, slot.col, true);
+      if (node.rail === prevRail && node.col === prevCol) {
+        evaluateRailNetwork(0, 0);
+        if (node.shorted) {
+          emitShortConflictFeedback(node.rail);
+        } else {
+          audio.playMarimba(node.rail, sim.level.railCount, 0.13, node.col);
+        }
+        updateHUD();
+      }
     }
   }
 
@@ -1315,6 +1326,7 @@
     }
 
     if (dom.alertBanner) {
+      const wasHidden = dom.alertBanner.classList.contains('hidden');
       if (anyShort) {
         const msg = sim.level.railCount === 1
           ? 'CHARGE-CONTACT SHORT — PRESS SPACE OR FLIP CHARGE SO NODES ARE (+) AND (−)'
@@ -1329,6 +1341,10 @@
         if (sim.state === STATES.PLAYING) announce(`Warning: ${msg}`);
       } else {
         dom.alertBanner.classList.add('hidden');
+      }
+      const isHiddenNow = dom.alertBanner.classList.contains('hidden');
+      if (wasHidden !== isHiddenNow && booted && sim.state === STATES.PLAYING) {
+        resizeCanvas();
       }
     }
   }
@@ -1511,8 +1527,11 @@
 
     if (occupant) {
       let foundAlt = false;
+      const dirs = (clampedRail === node.rail && clampedCol !== node.col)
+        ? (clampedCol > node.col ? [1, -1] : [-1, 1])
+        : [1, -1];
       for (let offset = 1; offset < cfg.colCount; offset++) {
-        for (const dir of [1, -1]) {
+        for (const dir of dirs) {
           const testCol = clampedCol + offset * dir;
           if (testCol >= 0 && testCol < cfg.colCount) {
             const busy = sim.nodes.some(

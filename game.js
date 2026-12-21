@@ -343,6 +343,22 @@
       osc.stop(now + 0.22);
     }
 
+    playDampenerTick(beatIndex = 0) {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(beatIndex === 0 ? 480 : 390, now);
+      osc.frequency.exponentialRampToValueAtTime(220, now + 0.04);
+      gain.gain.setValueAtTime(0.035, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    }
+
     playDampenerClamp() {
       if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
       const now = this.ctx.currentTime;
@@ -410,6 +426,8 @@
     dampenerClock: 0,
     dampenerBeatPhase: 0,
     dampenerCycleNorm: 0,
+    dampenerLastBeat: -1,
+    dampenerPhaseState: 'TELEGRAPH',
     lastHudKey: '',
 
     // Particles
@@ -595,6 +613,8 @@
     sim.dampenerClock = 0;
     sim.dampenerBeatPhase = 0;
     sim.dampenerCycleNorm = 0;
+    sim.dampenerLastBeat = -1;
+    sim.dampenerPhaseState = 'TELEGRAPH';
     sim.lastHudKey = '';
 
     // Precompute column X positions once per level load
@@ -732,15 +752,16 @@
     if (!cfg.hasDampeners) return;
 
     const count = 2 + (Math.random() < 0.45 ? 1 : 0);
-    const chosen = new Set();
     const wave = [];
+    let attempts = 0;
 
-    while (wave.length < count) {
+    while (wave.length < count && attempts < 60) {
+      attempts++;
       const rail = Math.floor(Math.random() * cfg.railCount);
       const colStart = Math.floor(Math.random() * (cfg.colCount - 1));
-      const key = `${rail}-${colStart}`;
-      if (chosen.has(key)) continue;
-      chosen.add(key);
+      // Prevent overlapping or adjacent dampeners on the same rail
+      const overlaps = wave.some((w) => w.rail === rail && Math.abs(w.colStart - colStart) <= 1);
+      if (overlaps) continue;
 
       const x1 = getColX(colStart, cfg.colCount) - 34;
       const x2 = getColX(colStart + 1, cfg.colCount) + 34;
@@ -756,6 +777,8 @@
       });
     }
     sim.dampeners = wave;
+    sim.dampenerPhaseState = 'TELEGRAPH';
+    sim.dampenerLastBeat = -1;
   }
 
   // --------------------------------------------------------------------------
@@ -1283,27 +1306,37 @@
       const cycleDuration = beatDuration * 4;
       sim.dampenerClock += dt;
       if (sim.dampenerClock >= cycleDuration) {
-        sim.dampenerClock -= cycleDuration;
+        sim.dampenerClock %= cycleDuration;
         createNextDampenerWave();
       }
       const norm = sim.dampenerClock / cycleDuration;
       sim.dampenerCycleNorm = norm;
       sim.dampenerBeatPhase = (sim.dampenerClock % beatDuration) / beatDuration;
 
-      for (const d of sim.dampeners) {
+      const currentBeat = Math.min(3, Math.floor(norm * 4));
+      if (currentBeat !== sim.dampenerLastBeat) {
+        sim.dampenerLastBeat = currentBeat;
         if (norm < 0.48) {
-          d.state = 'TELEGRAPH';
-          d.clampAmount = Math.max(0, d.clampAmount - dt * 5);
-        } else if (norm < 0.84) {
-          if (d.state !== 'CLAMPED') {
-            d.state = 'CLAMPED';
-            audio.playDampenerClamp();
-          }
-          d.clampAmount = Math.min(1, d.clampAmount + dt * 11);
-        } else {
-          d.state = 'RELEASE';
-          d.clampAmount = Math.max(0, d.clampAmount - dt * 6);
+          audio.playDampenerTick(currentBeat);
         }
+      }
+
+      const nextPhase = norm < 0.48 ? 'TELEGRAPH' : (norm < 0.84 ? 'CLAMPED' : 'RELEASE');
+      if (nextPhase === 'CLAMPED' && sim.dampenerPhaseState !== 'CLAMPED') {
+        audio.playDampenerClamp();
+      }
+      sim.dampenerPhaseState = nextPhase;
+
+      const jawCloseLerp = 1 - Math.exp(-16 * dt);
+      const jawOpenLerp = 1 - Math.exp(-8 * dt);
+      const targetClamp = nextPhase === 'CLAMPED' ? 1 : 0;
+
+      for (const d of sim.dampeners) {
+        d.state = nextPhase;
+        const rate = nextPhase === 'CLAMPED' ? jawCloseLerp : jawOpenLerp;
+        d.clampAmount += (targetClamp - d.clampAmount) * rate;
+        if (d.clampAmount < 0.001) d.clampAmount = 0;
+        if (d.clampAmount > 0.999) d.clampAmount = 1;
       }
     }
 
@@ -1367,7 +1400,8 @@
 
       if (cfg.hasDampeners) {
         for (const d of sim.dampeners) {
-          if (d.state === 'CLAMPED' && d.rail === node.rail && Math.abs(node.x - d.x) <= d.w * 0.52) {
+          if (d.state === 'CLAMPED' && d.rail === node.rail &&
+              (node.col === d.colStart || node.col === d.colEnd)) {
             node.dampened = true;
             dampenerHits++;
             if (Math.random() < 0.22) {
@@ -1431,7 +1465,8 @@
       sim.stability = Math.max(0, sim.stability - cfg.stabilityDecayPerShort * shortedRailCount * dt);
       audio.playShortWarning();
     } else if (dampenerHits > 0) {
-      sim.stability = Math.max(0, sim.stability - 12 * dampenerHits * dt);
+      const dampenerDrain = Math.min(24, 10 * dampenerHits);
+      sim.stability = Math.max(0, sim.stability - dampenerDrain * dt);
     } else {
       sim.stability = Math.min(100, sim.stability + cfg.stabilityRecovery * dt);
     }
@@ -2356,7 +2391,7 @@
 
         // Highlight any node currently threatened by this incoming dampener
         for (const n of sim.nodes) {
-          if (n.rail === d.rail && Math.abs(n.x - d.x) <= halfW && sim.draggingNodeId !== n.id) {
+          if (n.rail === d.rail && (n.col === d.colStart || n.col === d.colEnd) && sim.draggingNodeId !== n.id) {
             ctx.strokeStyle = '#ff9852';
             ctx.lineWidth = 2.2;
             ctx.beginPath();
@@ -2587,13 +2622,19 @@
     ctx.stroke();
 
     for (let b = 0; b < 4; b++) {
-      const bx = trackX + (trackW * b) / 3.2;
-      const passed = norm >= b / 4;
+      const beatNorm = b / 4;
+      const bx = trackX + trackW * beatNorm;
+      const passed = norm >= beatNorm;
       ctx.fillStyle = passed ? '#ffd166' : '#4a3629';
       ctx.beginPath();
       ctx.arc(bx, trackY, 3.8, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Off-beat clamp onset marker at norm=0.48
+    const strikeX = trackX + trackW * 0.48;
+    ctx.fillStyle = activeClamp ? '#ff6b57' : '#ff9852';
+    ctx.fillRect(strikeX - 1.5, trackY - 7, 3, 14);
 
     // Playhead cursor
     const headX = trackX + trackW * Math.min(1, norm);

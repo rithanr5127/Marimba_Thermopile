@@ -879,7 +879,7 @@
       const n = sim.nodes[i];
       if (n.dampened) anyDampened = true;
       if (n.harvestRate > 0) harvestingCount++;
-      chipKey += `${n.id}:${n.polarity}:${n.rail}:${n.col}:${n.energy.toFixed(0)}:${n.shorted ? 1 : 0}:${n.dampened ? 1 : 0}|`;
+      chipKey += `${n.id}:${n.polarity}:${n.rail}:${n.col}:${n.energy.toFixed(1)}:${n.shorted ? 1 : 0}:${n.dampened ? 1 : 0}|`;
     }
 
     const hudKey = `${energyPct.toFixed(1)}|${stabilityPct.toFixed(1)}|${emberPct.toFixed(1)}|${sim.selectedNodeId}|${anyShort ? shortedLabels.join(',') : ''}|${anyDampened}|${synergyCount}|${harvestingCount}|${chipKey}`;
@@ -940,7 +940,7 @@
         ? 'SHORT'
         : node.dampened
           ? 'MUTE'
-          : `${node.energy.toFixed(0)}TH`;
+          : `${node.energy.toFixed(1)}TH`;
       node._chipMeta.textContent = `R${node.rail + 1}·P${node.col + 1} ${statusSuffix}`;
     }
 
@@ -1208,7 +1208,7 @@
       return;
     }
 
-    if (sim.state !== STATES.PLAYING) {
+    if (sim.state !== STATES.PLAYING || dt <= 0) {
       return;
     }
 
@@ -1294,7 +1294,7 @@
       let bestOverlap = 0;
       let bestHearth = null;
       for (const h of sim.hearths) {
-        if (h.availableHeat <= 0.05) continue;
+        if (h.availableHeat <= 0) continue;
         const dist = Math.abs(node.x - h.x);
         const halfW = h.widthPx * 0.58;
         if (dist < halfW) {
@@ -1315,6 +1315,7 @@
       } else {
         node.temperature += (AMBIENT_TEMP_C - node.temperature) * coolLerp;
       }
+      node.temperature = Math.max(AMBIENT_TEMP_C, Math.min(MAX_NODE_TEMP_C, node.temperature));
       node.tempState = getTemperatureLabel(node.temperature);
     }
 
@@ -1322,7 +1323,8 @@
     const shortedRailCount = evaluateRailNetwork(dt, 0.28);
     const anyRailShorted = shortedRailCount > 0;
 
-    // 5. Thermal Energy Harvesting (limited by ember's remaining availableHeat)
+    // 5. Thermal Energy Harvesting (limited by ember's remaining availableHeat & door target)
+    const energyTarget = Math.max(1, cfg.energyTarget);
     let totalHarvestedThisFrame = 0;
     let dampenerHits = 0;
 
@@ -1337,6 +1339,7 @@
             if (Math.random() < 0.22) {
               spawnSpark(node.x, node.y, '#c48cff');
             }
+            break;
           }
         }
       }
@@ -1345,6 +1348,9 @@
       if (!railObj || railObj.shorted || node.shorted || node.dampened) continue;
 
       if (node.inPlume && node.activeHearth && node.activeHearth.availableHeat > 0) {
+        const remainingDoorCap = Math.max(0, energyTarget - (sim.doorEnergy + totalHarvestedThisFrame));
+        if (remainingDoorCap <= 0) continue;
+
         // Heat-gradient factor: stronger ΔT between paired nodes drives faster transfer
         const gradientBoost = railObj.synergy
           ? 0.65 + 1.15 * Math.min(1, railObj.deltaT / 180)
@@ -1354,7 +1360,7 @@
         const desiredRate = cfg.baseHarvestRate * gradientBoost * mult * (0.45 + 0.55 * tempFactor);
 
         const wanted = desiredRate * dt;
-        const harvested = Math.min(wanted, node.activeHearth.availableHeat);
+        const harvested = Math.min(wanted, node.activeHearth.availableHeat, remainingDoorCap);
 
         if (Number.isFinite(harvested) && harvested > 0) {
           node.activeHearth.availableHeat = Math.max(0, node.activeHearth.availableHeat - harvested);
@@ -1362,9 +1368,9 @@
           node.harvestRate = harvested / Math.max(0.0001, dt);
           totalHarvestedThisFrame += harvested;
 
-          node.emitTimer += dt * (railObj.synergy ? 8.5 : 5.5);
+          node.emitTimer = Math.min(2, node.emitTimer + dt * (railObj.synergy ? 8.5 : 5.5));
           if (node.emitTimer >= 1) {
-            node.emitTimer = 0;
+            node.emitTimer -= 1;
             spawnEnergyParticle(node, railObj.y);
           }
         }
@@ -1372,7 +1378,6 @@
     }
 
     // 6. Deliver Harvested Thermal Energy to Auxiliary Door & Update Stability
-    const energyTarget = Math.max(1, cfg.energyTarget);
     if (totalHarvestedThisFrame > 0) {
       sim.doorEnergy = Math.min(energyTarget, sim.doorEnergy + totalHarvestedThisFrame);
     }

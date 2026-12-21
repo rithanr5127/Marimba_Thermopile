@@ -541,6 +541,10 @@
     };
   }
 
+  function normalizePolarity(value) {
+    return value === -1 ? -1 : 1;
+  }
+
   function getTemperatureLabel(tempC) {
     if (tempC >= 165) return 'HOT';
     if (tempC >= 75) return 'WARM';
@@ -639,7 +643,7 @@
       return {
         id: idx,
         label: String(idx + 1),
-        polarity: n.polarity, // +1 (Anode) or -1 (Cathode)
+        polarity: normalizePolarity(n.polarity), // Strictly +1 (Anode) or -1 (Cathode)
         rail: n.rail,
         col: n.col,
         x,
@@ -681,6 +685,7 @@
     if (dom.levelName) dom.levelName.textContent = cfg.name;
     if (dom.levelObjective) dom.levelObjective.textContent = cfg.objective;
     buildNodeStatusStrip();
+    evaluateRailNetwork(0, 0);
     updateHUD();
   }
 
@@ -901,8 +906,10 @@
       } else if (anyDampened) {
         dom.networkStatus.textContent = 'NETWORK: DAMPENED';
         dom.networkStatus.classList.add('danger');
-      } else if (synergyCount > 0 && harvestingCount > 0) {
-        dom.networkStatus.textContent = `NETWORK: SYNERGY ×${synergyCount}`;
+      } else if (synergyCount > 0) {
+        dom.networkStatus.textContent = harvestingCount > 0
+          ? `NETWORK: SYNERGY ×${synergyCount} · ACTIVE`
+          : `NETWORK: SYNERGY ×${synergyCount}`;
         dom.networkStatus.classList.add('synergy');
       } else if (harvestingCount > 0) {
         dom.networkStatus.textContent = `NETWORK: HARVESTING (${harvestingCount})`;
@@ -911,6 +918,13 @@
         dom.networkStatus.textContent = 'NETWORK: STANDBY';
         dom.networkStatus.classList.add('optimal');
       }
+    }
+
+    const selectedNode = getNodeById(sim.selectedNodeId);
+    if (dom.btnFlipPolarity && selectedNode) {
+      const curSym = selectedNode.polarity === 1 ? '+' : '−';
+      const nextSym = selectedNode.polarity === 1 ? '−' : '+';
+      dom.btnFlipPolarity.title = `Invert Node #${selectedNode.label} charge (${curSym} → ${nextSym}) [Space]`;
     }
 
     // Update Node Status Strip chips
@@ -922,7 +936,12 @@
       node._chipEl.classList.toggle('dampened', node.dampened);
       node._chipPol.className = `chip-pol ${isPos ? 'pos' : 'neg'}`;
       node._chipPol.textContent = `#${node.label}${isPos ? '+' : '−'}`;
-      node._chipMeta.textContent = `R${node.rail + 1}·P${node.col + 1} ${node.energy.toFixed(0)}TH`;
+      const statusSuffix = node.shorted
+        ? 'SHORT'
+        : node.dampened
+          ? 'MUTE'
+          : `${node.energy.toFixed(0)}TH`;
+      node._chipMeta.textContent = `R${node.rail + 1}·P${node.col + 1} ${statusSuffix}`;
     }
 
     if (dom.alertBanner) {
@@ -998,6 +1017,81 @@
   // --------------------------------------------------------------------------
   // Node Positioning & Polarity Actions
   // --------------------------------------------------------------------------
+  function evaluateRailNetwork(dt = 0, sparkChance = 0) {
+    for (let i = 0; i < sim.nodes.length; i++) {
+      sim.nodes[i].shorted = false;
+    }
+
+    let shortedRailCount = 0;
+
+    for (let rIdx = 0; rIdx < sim.rails.length; rIdx++) {
+      const rail = sim.rails[rIdx];
+      if (dt > 0) {
+        rail.resonanceFlash = Math.max(0, rail.resonanceFlash - dt * 2.4);
+      }
+
+      let posCount = 0;
+      let negCount = 0;
+      let firstNode = null;
+      let secondNode = null;
+
+      for (let i = 0; i < sim.nodes.length; i++) {
+        const n = sim.nodes[i];
+        n.polarity = normalizePolarity(n.polarity);
+        if (n.rail !== rail.index || sim.draggingNodeId === n.id) continue;
+        if (n.polarity === 1) posCount++;
+        else negCount++;
+        if (!firstNode) firstNode = n;
+        else if (!secondNode) secondNode = n;
+      }
+
+      // Charge-contact restriction: two identically charged nodes on the same rail
+      rail.shorted = posCount >= 2 || negCount >= 2;
+      rail.synergy = !rail.shorted && posCount === 1 && negCount === 1;
+
+      if (rail.synergy && firstNode && secondNode) {
+        rail.deltaT = Math.abs(firstNode.temperature - secondNode.temperature);
+      } else if (!rail.shorted && posCount + negCount === 1 && firstNode) {
+        rail.deltaT = Math.max(0, firstNode.temperature - AMBIENT_TEMP_C);
+      } else {
+        rail.deltaT = 0;
+      }
+
+      if (rail.shorted) {
+        shortedRailCount++;
+        if (dt > 0) rail.harmonicAmp = Math.min(1, rail.harmonicAmp + dt * 6);
+        for (let i = 0; i < sim.nodes.length; i++) {
+          const n = sim.nodes[i];
+          if (n.rail !== rail.index || sim.draggingNodeId === n.id) continue;
+          if ((n.polarity === 1 && posCount >= 2) || (n.polarity === -1 && negCount >= 2)) {
+            n.shorted = true;
+            if (sparkChance > 0 && Math.random() < sparkChance) {
+              spawnSpark(n.x + (Math.random() - 0.5) * 26, rail.y + (Math.random() - 0.5) * 14, '#ff5940');
+            }
+          }
+        }
+      } else if (dt > 0) {
+        rail.harmonicAmp = Math.max(0, rail.harmonicAmp - dt * 4);
+      }
+    }
+
+    return shortedRailCount;
+  }
+
+  function emitShortConflictFeedback(railIndex) {
+    audio.playShortWarning();
+    const rail = sim.rails[railIndex];
+    if (!rail) return;
+    rail.resonanceFlash = 1.0;
+    for (let i = 0; i < sim.nodes.length; i++) {
+      const n = sim.nodes[i];
+      if (n.rail === railIndex && n.shorted) {
+        spawnSpark(n.x, rail.y, '#ff5940');
+        spawnSpark(n.x + (Math.random() - 0.5) * 18, rail.y + (Math.random() - 0.5) * 12, '#ff9a52');
+      }
+    }
+  }
+
   function moveNodeTo(node, targetRail, targetCol, playSound = true) {
     if (!node || !Number.isFinite(targetRail) || !Number.isFinite(targetCol)) return false;
     const cfg = sim.level;
@@ -1043,13 +1137,16 @@
     node.targetY = getRailY(clampedRail, cfg.railCount);
 
     if (changed) {
-      updateHUD();
-      if (playSound) {
+      evaluateRailNetwork(0, 0);
+      if (node.shorted) {
+        if (playSound) emitShortConflictFeedback(clampedRail);
+      } else if (playSound) {
         audio.playMarimba(clampedRail, cfg.railCount, 0.13, finalCol);
         if (sim.rails[clampedRail]) {
           sim.rails[clampedRail].resonanceFlash = 1.0;
         }
       }
+      updateHUD();
     }
     return true;
   }
@@ -1058,11 +1155,21 @@
     if (sim.state !== STATES.PLAYING) return;
     const node = getNodeById(sim.selectedNodeId);
     if (!node) return;
-    node.polarity = node.polarity === 1 ? -1 : 1;
-    audio.playPolarityFlip();
-    if (sim.rails[node.rail]) {
-      sim.rails[node.rail].resonanceFlash = 0.8;
+    node.polarity = normalizePolarity(node.polarity) === 1 ? -1 : 1;
+
+    if (sim.draggingNodeId !== node.id) {
+      evaluateRailNetwork(0, 0);
     }
+
+    if (node.shorted) {
+      emitShortConflictFeedback(node.rail);
+    } else {
+      audio.playPolarityFlip();
+      if (sim.rails[node.rail]) {
+        sim.rails[node.rail].resonanceFlash = 0.8;
+      }
+    }
+    updateHUD();
   }
 
   // --------------------------------------------------------------------------
@@ -1212,55 +1319,7 @@
     }
 
     // 4. Evaluate Rail Polarity Rules & Heat Gradients (single pass per rail)
-    let shortedRailCount = 0;
-
-    for (const rail of sim.rails) {
-      rail.resonanceFlash = Math.max(0, rail.resonanceFlash - dt * 2.4);
-
-      let posCount = 0;
-      let negCount = 0;
-      let firstNode = null;
-      let secondNode = null;
-
-      for (let i = 0; i < sim.nodes.length; i++) {
-        const n = sim.nodes[i];
-        if (n.rail !== rail.index || sim.draggingNodeId === n.id) continue;
-        if (n.polarity === 1) posCount++;
-        else negCount++;
-        if (!firstNode) firstNode = n;
-        else if (!secondNode) secondNode = n;
-      }
-
-      // Charge-contact restriction: two identically charged nodes on the same rail
-      rail.shorted = posCount >= 2 || negCount >= 2;
-      rail.synergy = !rail.shorted && posCount === 1 && negCount === 1;
-
-      if (rail.synergy && firstNode && secondNode) {
-        rail.deltaT = Math.abs(firstNode.temperature - secondNode.temperature);
-      } else if (!rail.shorted && posCount + negCount === 1 && firstNode) {
-        rail.deltaT = Math.max(0, firstNode.temperature - AMBIENT_TEMP_C);
-      } else {
-        rail.deltaT = 0;
-      }
-
-      if (rail.shorted) {
-        shortedRailCount++;
-        rail.harmonicAmp = Math.min(1, rail.harmonicAmp + dt * 6);
-        for (let i = 0; i < sim.nodes.length; i++) {
-          const n = sim.nodes[i];
-          if (n.rail !== rail.index || sim.draggingNodeId === n.id) continue;
-          if ((n.polarity === 1 && posCount >= 2) || (n.polarity === -1 && negCount >= 2)) {
-            n.shorted = true;
-            if (Math.random() < 0.28) {
-              spawnSpark(n.x + (Math.random() - 0.5) * 26, rail.y + (Math.random() - 0.5) * 14, '#ff5940');
-            }
-          }
-        }
-      } else {
-        rail.harmonicAmp = Math.max(0, rail.harmonicAmp - dt * 4);
-      }
-    }
-
+    const shortedRailCount = evaluateRailNetwork(dt, 0.28);
     const anyRailShorted = shortedRailCount > 0;
 
     // 5. Thermal Energy Harvesting (limited by ember's remaining availableHeat)
@@ -1282,28 +1341,28 @@
         }
       }
 
-      if (node.shorted || node.dampened) continue;
-
       const railObj = sim.rails[node.rail];
+      if (!railObj || railObj.shorted || node.shorted || node.dampened) continue;
+
       if (node.inPlume && node.activeHearth && node.activeHearth.availableHeat > 0) {
         // Heat-gradient factor: stronger ΔT between paired nodes drives faster transfer
-        const gradientBoost = railObj && railObj.synergy
+        const gradientBoost = railObj.synergy
           ? 0.65 + 1.15 * Math.min(1, railObj.deltaT / 180)
           : 0.75;
-        const mult = railObj && railObj.synergy ? cfg.synergyMultiplier : 1.0;
+        const mult = railObj.synergy ? cfg.synergyMultiplier : 1.0;
         const tempFactor = Math.max(0.35, (node.temperature - AMBIENT_TEMP_C) / (MAX_NODE_TEMP_C - AMBIENT_TEMP_C));
         const desiredRate = cfg.baseHarvestRate * gradientBoost * mult * (0.45 + 0.55 * tempFactor);
 
         const wanted = desiredRate * dt;
         const harvested = Math.min(wanted, node.activeHearth.availableHeat);
 
-        if (harvested > 0) {
+        if (Number.isFinite(harvested) && harvested > 0) {
           node.activeHearth.availableHeat = Math.max(0, node.activeHearth.availableHeat - harvested);
           node.energy += harvested;
           node.harvestRate = harvested / Math.max(0.0001, dt);
           totalHarvestedThisFrame += harvested;
 
-          node.emitTimer += dt * (railObj && railObj.synergy ? 8.5 : 5.5);
+          node.emitTimer += dt * (railObj.synergy ? 8.5 : 5.5);
           if (node.emitTimer >= 1) {
             node.emitTimer = 0;
             spawnEnergyParticle(node, railObj.y);

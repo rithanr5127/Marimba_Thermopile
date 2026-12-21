@@ -153,6 +153,24 @@
     btnNextLevel: document.getElementById('btn-next-level'),
     btnCompletionRestart: document.getElementById('btn-completion-restart'),
     btnCompletionMenu: document.getElementById('btn-completion-menu'),
+    btnCompletionAwards: document.getElementById('btn-completion-awards'),
+    toastStack: document.getElementById('achievement-toast-stack'),
+    btnAchievements: document.getElementById('btn-achievements'),
+    menuAwardsLabel: document.getElementById('menu-awards-label'),
+    achievementsPanel: document.getElementById('achievements-panel'),
+    btnCloseAchievements: document.getElementById('btn-close-achievements'),
+    btnAchievementsDone: document.getElementById('btn-achievements-done'),
+    achRankValue: document.getElementById('ach-rank-value'),
+    achCountValue: document.getElementById('ach-count-value'),
+    achScoreValue: document.getElementById('ach-score-value'),
+    achTierBronze: document.getElementById('ach-tier-bronze'),
+    achTierSilver: document.getElementById('ach-tier-silver'),
+    achTierGold: document.getElementById('ach-tier-gold'),
+    achTierSpecial: document.getElementById('ach-tier-special'),
+    achFilterAll: document.getElementById('ach-filter-all'),
+    achFilterUnlocked: document.getElementById('ach-filter-unlocked'),
+    achFilterLocked: document.getElementById('ach-filter-locked'),
+    achievementsGrid: document.getElementById('achievements-grid'),
     levelCards: Array.from(document.querySelectorAll('.level-card'))
   };
 
@@ -546,6 +564,27 @@
         });
       });
     }
+
+    playAchievementUnlock(tier = 'bronze') {
+      const patterns = {
+        bronze: [392.0, 523.25],
+        silver: [392.0, 523.25, 659.25],
+        gold: [392.0, 523.25, 659.25, 784.0],
+        special: [440.0, 554.37, 659.25, 784.0, 880.0]
+      };
+      const notes = patterns[tier] || patterns.bronze;
+      notes.forEach((freq, i) => {
+        this.triggerTone({
+          type: tier === 'special' ? 'triangle' : 'sine',
+          freq,
+          peakGain: 0.085,
+          attack: 0.012,
+          duration: 0.34,
+          stopPad: 0.03,
+          delay: i * 0.065
+        });
+      });
+    }
   }
 
   const audio = new AcousticSynth();
@@ -791,6 +830,437 @@
   }
 
   // --------------------------------------------------------------------------
+  // Achievement & Reward Ecosystem (Persistent via localStorage)
+  // --------------------------------------------------------------------------
+  const ACH_STORAGE_KEY = 'marimba_thermopile_achievements_v1';
+  const ACHIEVEMENT_DEFS = [
+    {
+      id: 'first_spark',
+      tier: 'bronze',
+      badge: 'I',
+      title: 'First Ignition',
+      desc: 'Harvest 25 TH cumulative thermal energy across chambers.',
+      metric: 'cumulativeEnergy',
+      target: 25,
+      points: 15,
+      unit: 'TH'
+    },
+    {
+      id: 'harmonic_pair',
+      tier: 'bronze',
+      badge: 'ΔT',
+      title: 'Harmonic Couple',
+      desc: 'Activate an opposite-charge synergy rail at ΔT ≥ 40°C.',
+      metric: 'harmonicPairHit',
+      target: 1,
+      points: 20,
+      unit: ''
+    },
+    {
+      id: 'polarity_virtuoso',
+      tier: 'silver',
+      badge: '±',
+      title: 'Polarity Virtuoso',
+      desc: 'Perform 6 safe polarity flips without causing a rail short.',
+      metric: 'safeFlips',
+      target: 6,
+      points: 30,
+      unit: ''
+    },
+    {
+      id: 'ember_steward',
+      tier: 'silver',
+      badge: '01',
+      title: 'Introductory Steward',
+      desc: 'Complete Level 01 (Introductory Amphitheater).',
+      metric: 'level1Wins',
+      target: 1,
+      points: 35,
+      unit: ''
+    },
+    {
+      id: 'multi_rail_conductor',
+      tier: 'gold',
+      badge: '×3',
+      title: 'Multi-Rail Conductor',
+      desc: 'Sustain 3 active opposite-charge synergy rails simultaneously.',
+      metric: 'maxSynergyRails',
+      target: 3,
+      points: 50,
+      unit: ''
+    },
+    {
+      id: 'vault_unsealed',
+      tier: 'gold',
+      badge: '02',
+      title: 'Vault Unsealed',
+      desc: 'Complete Level 02 (Advanced Percussion Amphitheater).',
+      metric: 'level2Wins',
+      target: 1,
+      points: 60,
+      unit: ''
+    },
+    {
+      id: 'pristine_equilibrium',
+      tier: 'special',
+      badge: '★',
+      title: 'Pristine Equilibrium',
+      desc: 'Complete any chamber with 95% or higher System Stability.',
+      metric: 'pristineWins',
+      target: 1,
+      points: 75,
+      unit: ''
+    },
+    {
+      id: 'offbeat_acrobat',
+      tier: 'special',
+      badge: '♪',
+      title: 'Off-Beat Acrobat',
+      desc: 'Evade 4 consecutive Level 02 dampener clamps cleanly.',
+      metric: 'maxDampenerStreak',
+      target: 4,
+      points: 80,
+      unit: ''
+    }
+  ];
+
+  const achStore = {
+    unlocked: {},
+    progress: {
+      cumulativeEnergy: 0,
+      harmonicPairHit: 0,
+      safeFlips: 0,
+      level1Wins: 0,
+      maxSynergyRails: 0,
+      level2Wins: 0,
+      pristineWins: 0,
+      maxDampenerStreak: 0
+    },
+    score: 0
+  };
+
+  let achFilter = 'all';
+  let achSaveTimer = 0;
+  let achDirty = false;
+  let currentDampenerStreak = 0;
+  const activeToasts = [];
+
+  function getSafeStorage() {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+      if (typeof globalThis !== 'undefined' && globalThis.localStorage) return globalThis.localStorage;
+    } catch (_) {}
+    return null;
+  }
+
+  function computeAchievementScore() {
+    let total = 0;
+    for (let i = 0; i < ACHIEVEMENT_DEFS.length; i++) {
+      const def = ACHIEVEMENT_DEFS[i];
+      if (achStore.unlocked[def.id]) total += def.points;
+    }
+    achStore.score = total;
+    return total;
+  }
+
+  function getMasteryRank(score) {
+    if (score >= 300) return 'Grandmaster Conductor';
+    if (score >= 200) return 'Thermopile Virtuoso';
+    if (score >= 100) return 'Harmonic Architect';
+    if (score >= 35) return 'Copper Resonator';
+    return 'Initiate';
+  }
+
+  function loadAchievementStore() {
+    const store = getSafeStorage();
+    if (!store || typeof store.getItem !== 'function') {
+      computeAchievementScore();
+      return;
+    }
+    try {
+      const raw = store.getItem(ACH_STORAGE_KEY);
+      if (!raw) {
+        computeAchievementScore();
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.unlocked && typeof parsed.unlocked === 'object') {
+          for (let i = 0; i < ACHIEVEMENT_DEFS.length; i++) {
+            const id = ACHIEVEMENT_DEFS[i].id;
+            if (parsed.unlocked[id]) {
+              achStore.unlocked[id] = Number.isFinite(parsed.unlocked[id]) ? parsed.unlocked[id] : 1;
+            }
+          }
+        }
+        if (parsed.progress && typeof parsed.progress === 'object') {
+          for (const key of Object.keys(achStore.progress)) {
+            const val = Number(parsed.progress[key]);
+            if (Number.isFinite(val) && val >= 0) {
+              achStore.progress[key] = val;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    computeAchievementScore();
+  }
+
+  function saveAchievementStore() {
+    achDirty = false;
+    achSaveTimer = 0;
+    const store = getSafeStorage();
+    if (!store || typeof store.setItem !== 'function') return;
+    try {
+      store.setItem(ACH_STORAGE_KEY, JSON.stringify({
+        unlocked: achStore.unlocked,
+        progress: achStore.progress,
+        score: achStore.score
+      }));
+    } catch (_) {}
+  }
+
+  function pushAchievementToast(def) {
+    if (!dom.toastStack || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+    while (activeToasts.length >= 3) {
+      const oldest = activeToasts.shift();
+      if (oldest && oldest.el && oldest.el.parentNode && typeof oldest.el.parentNode.removeChild === 'function') {
+        oldest.el.parentNode.removeChild(oldest.el);
+      } else if (oldest && oldest.el && typeof oldest.el.remove === 'function') {
+        oldest.el.remove();
+      }
+    }
+
+    const toast = document.createElement('div');
+    toast.className = `ach-toast ${def.tier}`;
+
+    const emblem = document.createElement('div');
+    emblem.className = `ach-emblem ${def.tier}`;
+    emblem.textContent = def.badge;
+
+    const body = document.createElement('div');
+    body.className = 'ach-toast-body';
+    const eyebrow = document.createElement('span');
+    eyebrow.className = 'ach-toast-eyebrow';
+    eyebrow.textContent = `${def.tier.toUpperCase()} AWARD UNLOCKED`;
+    const title = document.createElement('div');
+    title.className = 'ach-toast-title';
+    title.textContent = def.title;
+    const desc = document.createElement('div');
+    desc.className = 'ach-toast-desc';
+    desc.textContent = def.desc;
+    body.appendChild(eyebrow);
+    body.appendChild(title);
+    body.appendChild(desc);
+
+    const reward = document.createElement('span');
+    reward.className = 'ach-reward-pill';
+    reward.textContent = `+${def.points} PTS`;
+
+    toast.appendChild(emblem);
+    toast.appendChild(body);
+    toast.appendChild(reward);
+    dom.toastStack.appendChild(toast);
+
+    activeToasts.push({ el: toast, age: 0, leaving: false });
+  }
+
+  function updateAchievementToasts(dt) {
+    if (activeToasts.length === 0 || !(dt > 0)) return;
+    for (let i = activeToasts.length - 1; i >= 0; i--) {
+      const t = activeToasts[i];
+      t.age += dt;
+      if (t.age >= 3.8 && !t.leaving) {
+        t.leaving = true;
+        if (t.el && t.el.classList) t.el.classList.add('leaving');
+      }
+      if (t.age >= 4.2) {
+        if (t.el && t.el.parentNode && typeof t.el.parentNode.removeChild === 'function') {
+          t.el.parentNode.removeChild(t.el);
+        } else if (t.el && typeof t.el.remove === 'function') {
+          t.el.remove();
+        }
+        activeToasts.splice(i, 1);
+      }
+    }
+  }
+
+  function updateAchievementUI() {
+    const unlockedCount = Object.keys(achStore.unlocked).length;
+    const totalCount = ACHIEVEMENT_DEFS.length;
+    const totalScore = computeAchievementScore();
+
+    if (dom.menuAwardsLabel) dom.menuAwardsLabel.textContent = `AWARDS (${unlockedCount}/${totalCount})`;
+    if (dom.achCountValue) dom.achCountValue.textContent = `${unlockedCount} / ${totalCount}`;
+    if (dom.achScoreValue) dom.achScoreValue.textContent = `${totalScore} PTS`;
+    if (dom.achRankValue) dom.achRankValue.textContent = getMasteryRank(totalScore);
+
+    const tierStats = {
+      bronze: [0, 0],
+      silver: [0, 0],
+      gold: [0, 0],
+      special: [0, 0]
+    };
+    for (let i = 0; i < ACHIEVEMENT_DEFS.length; i++) {
+      const def = ACHIEVEMENT_DEFS[i];
+      tierStats[def.tier][1]++;
+      if (achStore.unlocked[def.id]) tierStats[def.tier][0]++;
+    }
+    if (dom.achTierBronze) dom.achTierBronze.textContent = `Bronze ${tierStats.bronze[0]}/${tierStats.bronze[1]}`;
+    if (dom.achTierSilver) dom.achTierSilver.textContent = `Silver ${tierStats.silver[0]}/${tierStats.silver[1]}`;
+    if (dom.achTierGold) dom.achTierGold.textContent = `Gold ${tierStats.gold[0]}/${tierStats.gold[1]}`;
+    if (dom.achTierSpecial) dom.achTierSpecial.textContent = `Special ${tierStats.special[0]}/${tierStats.special[1]}`;
+
+    if (dom.achFilterAll) {
+      dom.achFilterAll.textContent = `All (${totalCount})`;
+      dom.achFilterAll.classList.toggle('active', achFilter === 'all');
+      setAriaAttr(dom.achFilterAll, 'aria-pressed', achFilter === 'all');
+    }
+    if (dom.achFilterUnlocked) {
+      dom.achFilterUnlocked.textContent = `Unlocked (${unlockedCount})`;
+      dom.achFilterUnlocked.classList.toggle('active', achFilter === 'unlocked');
+      setAriaAttr(dom.achFilterUnlocked, 'aria-pressed', achFilter === 'unlocked');
+    }
+    if (dom.achFilterLocked) {
+      dom.achFilterLocked.textContent = `Locked (${totalCount - unlockedCount})`;
+      dom.achFilterLocked.classList.toggle('active', achFilter === 'locked');
+      setAriaAttr(dom.achFilterLocked, 'aria-pressed', achFilter === 'locked');
+    }
+
+    if (!dom.achievementsGrid || typeof dom.achievementsGrid.replaceChildren !== 'function' ||
+        typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      return;
+    }
+
+    const cards = [];
+    for (let i = 0; i < ACHIEVEMENT_DEFS.length; i++) {
+      const def = ACHIEVEMENT_DEFS[i];
+      const isUnlocked = Boolean(achStore.unlocked[def.id]);
+      if (achFilter === 'unlocked' && !isUnlocked) continue;
+      if (achFilter === 'locked' && isUnlocked) continue;
+
+      const rawProg = Math.max(0, safeFinite(achStore.progress[def.metric], 0));
+      const clampedProg = isUnlocked ? def.target : Math.min(def.target, rawProg);
+      const pct = Math.max(0, Math.min(100, (clampedProg / Math.max(1, def.target)) * 100));
+
+      const card = document.createElement('div');
+      card.className = `ach-card ${def.tier} ${isUnlocked ? 'unlocked' : 'locked'}`;
+
+      const emblem = document.createElement('div');
+      emblem.className = `ach-emblem ${def.tier}`;
+      emblem.textContent = def.badge;
+
+      const body = document.createElement('div');
+      body.className = 'ach-card-body';
+
+      const top = document.createElement('div');
+      top.className = 'ach-card-top';
+      const title = document.createElement('span');
+      title.className = 'ach-card-title';
+      title.textContent = def.title;
+      const stateTag = document.createElement('span');
+      stateTag.className = 'ach-state-tag';
+      stateTag.textContent = isUnlocked ? `UNLOCKED +${def.points}` : `${def.tier.toUpperCase()} +${def.points}`;
+      top.appendChild(title);
+      top.appendChild(stateTag);
+
+      const desc = document.createElement('p');
+      desc.className = 'ach-card-desc';
+      desc.textContent = def.desc;
+
+      const progRow = document.createElement('div');
+      progRow.className = 'ach-progress-row';
+      const progTrack = document.createElement('div');
+      progTrack.className = 'ach-progress-track';
+      const progFill = document.createElement('div');
+      progFill.className = 'ach-progress-fill';
+      progFill.style.width = `${pct.toFixed(0)}%`;
+      progTrack.appendChild(progFill);
+
+      const progVal = def.target > 1 ? `${Math.floor(clampedProg)}/${def.target}` : (isUnlocked ? '1/1' : '0/1');
+      const progText = document.createElement('span');
+      progText.className = 'ach-progress-text';
+      progText.textContent = def.unit && def.target > 1 ? `${progVal} ${def.unit}` : progVal;
+
+      progRow.appendChild(progTrack);
+      progRow.appendChild(progText);
+
+      body.appendChild(top);
+      body.appendChild(desc);
+      body.appendChild(progRow);
+      card.appendChild(emblem);
+      card.appendChild(body);
+      cards.push(card);
+    }
+
+    dom.achievementsGrid.replaceChildren(...cards);
+  }
+
+  function evaluateAchievements(suppressAnnounce = false) {
+    const unlockedNow = [];
+    for (let i = 0; i < ACHIEVEMENT_DEFS.length; i++) {
+      const def = ACHIEVEMENT_DEFS[i];
+      // Prevent duplicate rewards for the same achievement
+      if (achStore.unlocked[def.id]) continue;
+
+      const currentVal = safeFinite(achStore.progress[def.metric], 0);
+      if (currentVal >= def.target) {
+        achStore.unlocked[def.id] = Date.now ? Date.now() : 1;
+        unlockedNow.push(def.title);
+        computeAchievementScore();
+        pushAchievementToast(def);
+        audio.playAchievementUnlock(def.tier);
+        if (!suppressAnnounce) {
+          announce(`Achievement unlocked: ${def.title}, plus ${def.points} points.`);
+        }
+
+        if (sim.state === STATES.PLAYING) {
+          sim.doorPulse = Math.max(sim.doorPulse, 0.9);
+          const focal = getNodeById(sim.selectedNodeId) || sim.nodes[0];
+          if (focal) {
+            const burst = prefersReducedMotion ? 3 : 8;
+            for (let k = 0; k < burst; k++) {
+              spawnSpark(focal.x, focal.y, def.tier === 'special' ? '#85ebff' : '#ffe484');
+            }
+          }
+        }
+      }
+    }
+
+    if (unlockedNow.length > 0) {
+      saveAchievementStore();
+      updateAchievementUI();
+    } else if (achDirty) {
+      updateAchievementUI();
+    }
+    return unlockedNow;
+  }
+
+  function openAchievementsModal() {
+    if (sim.state === STATES.PLAYING || sim.state === STATES.PAUSED) return;
+    lastFocusBeforeModal = typeof document !== 'undefined' ? document.activeElement : null;
+    updateAchievementUI();
+    if (dom.achievementsPanel) {
+      dom.achievementsPanel.classList.remove('hidden');
+      setAriaAttr(dom.achievementsPanel, 'aria-hidden', false);
+      safeFocus(dom.btnCloseAchievements);
+      announce('Achievement collection opened');
+    }
+  }
+
+  function closeAchievementsModal() {
+    if (dom.achievementsPanel) {
+      dom.achievementsPanel.classList.add('hidden');
+      setAriaAttr(dom.achievementsPanel, 'aria-hidden', true);
+    }
+    announce('Achievement collection closed');
+    if (lastFocusBeforeModal) {
+      safeFocus(lastFocusBeforeModal);
+      lastFocusBeforeModal = null;
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // Initialization & Level Loading
   // --------------------------------------------------------------------------
   function initAmbientBackdrop() {
@@ -842,6 +1312,7 @@
     sim.dampenerLastBeat = -1;
     sim.dampenerPhaseState = 'TELEGRAPH';
     sim.lastHudKey = '';
+    currentDampenerStreak = 0;
 
     // Precompute column X positions once per level load
     sim.colPositions = [];
@@ -1036,6 +1507,10 @@
         setAriaAttr(dom.instructionsPanel, 'aria-hidden', true);
       }
     }
+    if (nextState === STATES.PLAYING && dom.achievementsPanel) {
+      dom.achievementsPanel.classList.add('hidden');
+      setAriaAttr(dom.achievementsPanel, 'aria-hidden', true);
+    }
 
     const prevState = sim.state;
     sim.state = nextState;
@@ -1095,6 +1570,10 @@
     if (dom.instructionsPanel) {
       dom.instructionsPanel.classList.add('hidden');
       setAriaAttr(dom.instructionsPanel, 'aria-hidden', true);
+    }
+    if (dom.achievementsPanel) {
+      dom.achievementsPanel.classList.add('hidden');
+      setAriaAttr(dom.achievementsPanel, 'aria-hidden', true);
     }
     loadLevel(levelIdx);
     setGameState(STATES.PLAYING);
@@ -1193,10 +1672,20 @@
       }
       const hasNext = sim.selectedLevelIndex < LEVELS.length - 1;
       if (dom.btnNextLevel) dom.btnNextLevel.classList.toggle('hidden', !hasNext);
-      announce(`Level ${lvlNum} completed. Final energy ${energyTarget} TH, stability ${finalStabilityRounded} percent.`);
       safeFocus(hasNext ? dom.btnNextLevel : dom.btnCompletionRestart);
       audio.playDoorUnlock();
       audio.playVictoryChord();
+
+      if (lvlNum === 1) achStore.progress.level1Wins++;
+      if (lvlNum === 2) achStore.progress.level2Wins++;
+      if (finalStabilityRounded >= 95) {
+        achStore.progress.pristineWins = Math.max(achStore.progress.pristineWins, 1);
+      }
+      achDirty = true;
+      const unlockedTitles = evaluateAchievements(true);
+      saveAchievementStore();
+      const bonusNote = unlockedTitles.length > 0 ? ` Unlocked award: ${unlockedTitles.join(', ')}.` : '';
+      announce(`Level ${lvlNum} completed. Final energy ${energyTarget} TH, stability ${finalStabilityRounded} percent.${bonusNote}`);
     } else {
       if (dom.completionEyebrow) dom.completionEyebrow.textContent = `LEVEL ${sim.level.code} FAILURE`;
       if (dom.completionTitle) dom.completionTitle.textContent = 'Thermopile Collapse';
@@ -1621,6 +2110,10 @@
       if (sim.rails[node.rail]) {
         sim.rails[node.rail].resonanceFlash = 0.8;
       }
+      achStore.progress.safeFlips++;
+      achDirty = true;
+      evaluateAchievements();
+      saveAchievementStore();
     }
     updateHUD();
   }
@@ -1749,16 +2242,27 @@
       if (nextPhase === 'CLAMPED' && sim.dampenerPhaseState !== 'CLAMPED') {
         audio.playDampenerClamp();
         const burstPerNode = prefersReducedMotion ? 2 : 6;
+        let hitAnyThisClamp = false;
         for (const n of sim.nodes) {
           if (sim.draggingNodeId === n.id) continue;
           const hitDampener = sim.dampeners.some(
             (d) => d.rail === n.rail && (n.col === d.colStart || n.col === d.colEnd)
           );
           if (hitDampener) {
+            hitAnyThisClamp = true;
             n.clampFlash = 1.0;
             for (let k = 0; k < burstPerNode; k++) {
               spawnSpark(n.x, n.y, k % 2 === 0 ? '#c48cff' : '#ff8c7a');
             }
+          }
+        }
+        if (hitAnyThisClamp) {
+          currentDampenerStreak = 0;
+        } else {
+          currentDampenerStreak++;
+          if (currentDampenerStreak > achStore.progress.maxDampenerStreak) {
+            achStore.progress.maxDampenerStreak = currentDampenerStreak;
+            achDirty = true;
           }
         }
       }
@@ -1908,6 +2412,31 @@
       : 0;
     if (totalHarvestedThisFrame > 0) {
       sim.doorEnergy = Math.min(energyTarget, sim.doorEnergy + totalHarvestedThisFrame);
+      achStore.progress.cumulativeEnergy += totalHarvestedThisFrame;
+      achDirty = true;
+    }
+
+    // Track harmonic thermocouple, multi-rail synergy & achievement unlocks
+    let activeSynergyCount = 0;
+    for (let ri = 0; ri < sim.rails.length; ri++) {
+      const r = sim.rails[ri];
+      if (!r.synergy) continue;
+      activeSynergyCount++;
+      if (r.deltaT >= 40 && totalHarvestedThisFrame > 0 && achStore.progress.harmonicPairHit < 1) {
+        achStore.progress.harmonicPairHit = 1;
+        achDirty = true;
+      }
+    }
+    if (activeSynergyCount > achStore.progress.maxSynergyRails) {
+      achStore.progress.maxSynergyRails = activeSynergyCount;
+      achDirty = true;
+    }
+    evaluateAchievements();
+    if (achDirty) {
+      achSaveTimer += dt;
+      if (achSaveTimer >= 0.5) {
+        saveAchievementStore();
+      }
     }
     if (energyTarget - sim.doorEnergy <= 1e-4) {
       sim.doorEnergy = energyTarget;
@@ -3923,6 +4452,15 @@
     const keyId = e.code || e.key;
     if (keyId) heldKeys.add(keyId);
 
+    const achievementsOpen = dom.achievementsPanel && !dom.achievementsPanel.classList.contains('hidden');
+    if (achievementsOpen) {
+      if (!e.repeat && e.key === 'Escape') {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        closeAchievementsModal();
+      }
+      return;
+    }
+
     const instructionsOpen = dom.instructionsPanel && !dom.instructionsPanel.classList.contains('hidden');
     if (instructionsOpen) {
       if (!e.repeat && (e.key === 'Escape' || e.key === 'h' || e.key === 'H')) {
@@ -4146,6 +4684,36 @@
       audio.playUiClick();
       openInstructions(false);
     });
+    onClick(dom.btnAchievements, () => {
+      if (sim.state !== STATES.MENU) return;
+      audio.unlock();
+      audio.playUiClick();
+      openAchievementsModal();
+    });
+    onClick(dom.btnCloseAchievements, () => {
+      audio.playUiClick();
+      closeAchievementsModal();
+    });
+    onClick(dom.btnAchievementsDone, () => {
+      audio.playUiClick();
+      closeAchievementsModal();
+    });
+    for (const [filterKey, btnEl] of [
+      ['all', dom.achFilterAll],
+      ['unlocked', dom.achFilterUnlocked],
+      ['locked', dom.achFilterLocked]
+    ]) {
+      onClick(btnEl, () => {
+        audio.playUiClick();
+        achFilter = filterKey;
+        updateAchievementUI();
+      });
+    }
+    onClick(dom.btnCompletionAwards, () => {
+      if (sim.state !== STATES.WIN && sim.state !== STATES.LOSE) return;
+      audio.playUiClick();
+      openAchievementsModal();
+    });
 
     onClick(dom.btnCloseInstructions, () => {
       audio.playUiClick();
@@ -4248,6 +4816,9 @@
     // Clamp unusually large frames (e.g. background-tab throttling/sleep) so simulation cannot skip or lose
     const dt = Number.isFinite(rawDt) && rawDt <= 0.25 ? Math.min(0.05, Math.max(0, rawDt)) : 0;
 
+    const toastDt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(0.05, rawDt) : 0.016;
+    updateAchievementToasts(toastDt);
+
     update(dt);
     render();
 
@@ -4260,6 +4831,12 @@
   function boot() {
     if (booted || !dom.canvas || !ctx) return;
     booted = true;
+    if (dom.achievementsPanel) {
+      dom.achievementsPanel.classList.add('hidden');
+      setAriaAttr(dom.achievementsPanel, 'aria-hidden', true);
+    }
+    loadAchievementStore();
+    updateAchievementUI();
     resizeCanvas();
     initAmbientBackdrop();
     loadLevel(0);

@@ -85,6 +85,9 @@
       <span><strong>Keys:</strong> <kbd>Tab</kbd> or <kbd>1-6</kbd> select · <kbd>WASD</kbd>/<kbd>Arrows</kbd> move · <kbd>Space</kbd> flip charge · <kbd>P</kbd> pause · <kbd>R</kbd> restart</span>
     </footer>
 
+    <!-- Floating Achievement Unlock Notifications -->
+    <div id="achievement-toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
+
     <!-- Main Menu Overlay -->
     <main id="main-menu" class="overlay-screen" aria-label="Main Menu">
       <div class="menu-panel">
@@ -148,12 +151,63 @@
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="10" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
             <span>HOW TO PLAY</span>
           </button>
+          <button id="btn-achievements" class="secondary-btn" type="button" title="View Awards & Progress">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2.5h6v3.6a3 3 0 0 1-6 0V2.5Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 4H3a1.5 1.5 0 0 0 1.5 2.5M11 4h2a1.5 1.5 0 0 1-1.5 2.5M8 9.2v3.3M5.5 13.5h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            <span id="menu-awards-label">AWARDS (0/8)</span>
+          </button>
           <button id="btn-menu-mute" class="ghost-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle sound, currently on" aria-pressed="true">
             SOUND: ON
           </button>
         </div>
       </div>
     </main>
+
+    <!-- Achievements Collection Modal -->
+    <section id="achievements-panel" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="achievements-title" aria-hidden="true">
+      <div class="modal-card achievements-card">
+        <div class="modal-header">
+          <div>
+            <span class="modal-eyebrow">ACOUSTIC-THERMAL HONORS</span>
+            <h2 id="achievements-title">Achievement Collection</h2>
+          </div>
+          <button id="btn-close-achievements" class="close-btn" type="button" aria-label="Close Achievements">&times;</button>
+        </div>
+
+        <div class="ach-summary-bar">
+          <div class="ach-summary-stat">
+            <span class="stat-label">MASTERY RANK</span>
+            <span id="ach-rank-value" class="stat-value">Initiate</span>
+          </div>
+          <div class="ach-summary-stat">
+            <span class="stat-label">UNLOCKED</span>
+            <span id="ach-count-value" class="stat-value">0 / 8</span>
+          </div>
+          <div class="ach-summary-stat">
+            <span class="stat-label">RESONANCE SCORE</span>
+            <span id="ach-score-value" class="stat-value">0 PTS</span>
+          </div>
+        </div>
+
+        <div class="ach-tier-pills" aria-label="Tier breakdown">
+          <span id="ach-tier-bronze" class="tier-pill bronze">Bronze 0/2</span>
+          <span id="ach-tier-silver" class="tier-pill silver">Silver 0/2</span>
+          <span id="ach-tier-gold" class="tier-pill gold">Gold 0/2</span>
+          <span id="ach-tier-special" class="tier-pill special">Special 0/2</span>
+        </div>
+
+        <div class="ach-filter-row" role="tablist" aria-label="Filter achievements">
+          <button id="ach-filter-all" class="ach-filter-btn active" type="button" data-filter="all" aria-pressed="true">All (8)</button>
+          <button id="ach-filter-unlocked" class="ach-filter-btn" type="button" data-filter="unlocked" aria-pressed="false">Unlocked</button>
+          <button id="ach-filter-locked" class="ach-filter-btn" type="button" data-filter="locked" aria-pressed="false">Locked</button>
+        </div>
+
+        <div id="achievements-grid" class="achievements-grid"></div>
+
+        <div class="modal-footer">
+          <button id="btn-achievements-done" class="primary-btn small-btn" type="button">RETURN</button>
+        </div>
+      </div>
+    </section>
 
     <!-- Instructions Panel -->
     <section id="instructions-panel" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="instructions-title" aria-hidden="true">
@@ -253,6 +307,7 @@
         <div class="modal-actions-row">
           <button id="btn-next-level" class="primary-btn" type="button"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><polygon points="4,2.8 13.2,8 4,13.2" fill="currentColor"/></svg><span>CONTINUE TO LEVEL 2</span></button>
           <button id="btn-completion-restart" class="secondary-btn" type="button">REPLAY LEVEL 1</button>
+          <button id="btn-completion-awards" class="secondary-btn" type="button"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2.5h6v3.6a3 3 0 0 1-6 0V2.5Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 9.2v3.3M5.5 13.5h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>AWARDS</span></button>
           <button id="btn-completion-menu" class="ghost-btn" type="button"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3.5 4.8 8l4.7 4.5M5 8h7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>MAIN MENU</span></button>
         </div>
       </div>

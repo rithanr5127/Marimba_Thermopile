@@ -1193,6 +1193,321 @@ kbd {
   color: var(--gold-thermal);
 }
 
+/* ==========================================================================
+   Achievement Collection, Tiers & Floating Toast Notifications
+   ========================================================================== */
+
+.toast-stack {
+  position: absolute;
+  bottom: max(54px, calc(env(safe-area-inset-bottom) + 46px));
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(350px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.ach-toast {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(214, 144, 76, 0.55);
+  background: linear-gradient(155deg, rgba(34, 23, 21, 0.96) 0%, rgba(14, 10, 13, 0.97) 100%);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 224, 165, 0.2);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: toastSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+
+.ach-toast.leaving {
+  opacity: 0;
+  transform: translateX(18px) scale(0.97);
+}
+
+.ach-toast.bronze { border-color: rgba(212, 132, 74, 0.75); }
+.ach-toast.silver { border-color: rgba(176, 212, 230, 0.78); }
+.ach-toast.gold {
+  border-color: rgba(255, 212, 102, 0.88);
+  box-shadow: 0 16px 38px rgba(255, 168, 48, 0.28), inset 0 1px 0 rgba(255, 240, 185, 0.28);
+}
+.ach-toast.special {
+  border-color: rgba(164, 236, 255, 0.88);
+  box-shadow: 0 16px 38px rgba(95, 212, 232, 0.25), inset 0 1px 0 rgba(220, 250, 255, 0.25);
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(26px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.ach-emblem {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.ach-emblem.bronze {
+  background: radial-gradient(circle at 35% 30%, #f3a668 0%, #8a4a21 75%);
+  color: #fff3de;
+  border: 1.5px solid #e69d5c;
+}
+.ach-emblem.silver {
+  background: radial-gradient(circle at 35% 30%, #f0f6fa 0%, #63798a 75%);
+  color: #ffffff;
+  border: 1.5px solid #cde4f2;
+}
+.ach-emblem.gold {
+  background: radial-gradient(circle at 35% 30%, #fff4b8 0%, #c77b1a 75%);
+  color: #211002;
+  border: 1.5px solid #ffe484;
+}
+.ach-emblem.special {
+  background: radial-gradient(circle at 35% 30%, #e0fbff 0%, #27789c 75%);
+  color: #081e28;
+  border: 1.5px solid #8be8ff;
+}
+
+.ach-toast-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ach-toast-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.14em;
+  color: var(--gold-thermal);
+}
+
+.ach-toast-title {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.ach-toast-desc {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.ach-reward-pill {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 209, 102, 0.14);
+  border: 1px solid rgba(255, 209, 102, 0.48);
+  color: var(--gold-bright);
+  white-space: nowrap;
+}
+
+.achievements-card {
+  width: min(820px, 100%);
+}
+
+.ach-summary-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ach-summary-stat {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(180deg, rgba(24, 17, 19, 0.85) 0%, rgba(11, 8, 11, 0.92) 100%);
+  border: 1px solid rgba(205, 133, 63, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ach-tier-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tier-pill {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(16, 12, 14, 0.82);
+}
+
+.tier-pill.bronze { color: #f0ad72; border-color: rgba(224, 140, 74, 0.5); }
+.tier-pill.silver { color: #cde3f0; border-color: rgba(182, 214, 232, 0.5); }
+.tier-pill.gold { color: #ffe08a; border-color: rgba(255, 209, 102, 0.55); }
+.tier-pill.special { color: #8fe8ff; border-color: rgba(124, 229, 247, 0.55); }
+
+.ach-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ach-filter-btn {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(205, 133, 63, 0.32);
+  background: rgba(24, 17, 19, 0.8);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.ach-filter-btn:hover {
+  border-color: var(--gold-thermal);
+  color: var(--text-main);
+}
+
+.ach-filter-btn.active {
+  border-color: var(--gold-thermal);
+  background: rgba(78, 48, 24, 0.92);
+  color: var(--gold-bright);
+}
+
+.achievements-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ach-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(205, 133, 63, 0.24);
+  background: rgba(16, 12, 14, 0.78);
+  transition: border-color 0.18s ease, transform 0.16s ease, background 0.18s ease;
+}
+
+.ach-card.unlocked {
+  background: linear-gradient(155deg, rgba(46, 30, 24, 0.92) 0%, rgba(20, 14, 16, 0.94) 100%);
+  border-color: rgba(255, 209, 102, 0.55);
+  box-shadow: 0 8px 20px rgba(255, 152, 48, 0.12);
+}
+
+.ach-card.unlocked.silver { border-color: rgba(182, 218, 236, 0.62); }
+.ach-card.unlocked.special { border-color: rgba(124, 229, 247, 0.68); }
+
+.ach-card.locked {
+  opacity: 0.76;
+}
+
+.ach-card.locked .ach-emblem {
+  filter: grayscale(0.85) brightness(0.7);
+}
+
+.ach-card-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ach-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.ach-card-title {
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.ach-state-tag {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.ach-card.unlocked .ach-state-tag {
+  border-color: rgba(255, 209, 102, 0.65);
+  background: rgba(255, 209, 102, 0.16);
+  color: var(--gold-bright);
+}
+
+.ach-card-desc {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.ach-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ach-progress-track {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(8, 6, 9, 0.92);
+  border: 1px solid rgba(205, 133, 63, 0.25);
+  overflow: hidden;
+}
+
+.ach-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #b8581c 0%, #ffd166 100%);
+  transition: width 0.2s ease-out;
+}
+
+.ach-progress-text {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 /* Focus Accessibility */
 button:focus-visible,
 [role="button"]:focus-visible,
@@ -1302,8 +1617,21 @@ a:focus-visible {
 
   .level-cards,
   .instructions-grid,
-  .controls-list {
+  .controls-list,
+  .achievements-grid {
     grid-template-columns: 1fr;
+  }
+
+  .ach-summary-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .toast-stack {
+    top: max(12px, env(safe-area-inset-top));
+    bottom: auto;
+    right: 12px;
+    left: 12px;
+    width: auto;
   }
 
   .sub-meters {
@@ -1433,7 +1761,8 @@ a:focus-visible {
   .hud,
   .menu-panel,
   .node-strip,
-  .modal-card {
+  .modal-card,
+  .ach-toast {
     animation: none;
   }
 

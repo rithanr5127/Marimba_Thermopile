@@ -35,6 +35,14 @@
     LOSE: 'LOSE'
   };
 
+  const VALID_TRANSITIONS = {
+    [STATES.MENU]: new Set([STATES.MENU, STATES.PLAYING]),
+    [STATES.PLAYING]: new Set([STATES.PLAYING, STATES.PAUSED, STATES.WIN, STATES.LOSE, STATES.MENU]),
+    [STATES.PAUSED]: new Set([STATES.PAUSED, STATES.PLAYING, STATES.MENU]),
+    [STATES.WIN]: new Set([STATES.WIN, STATES.PLAYING, STATES.MENU]),
+    [STATES.LOSE]: new Set([STATES.LOSE, STATES.PLAYING, STATES.MENU])
+  };
+
   // Marimba pentatonic frequencies (Hz) from bass (bottom rail) to treble (top rail)
   const RAIL_FREQUENCIES = [220.0, 261.63, 293.66, 329.63, 392.0];
 
@@ -599,6 +607,7 @@
     const cfg = LEVELS[safeIdx];
     sim.selectedLevelIndex = cfg.id;
     sim.level = cfg;
+    sim.time = 0;
     sim.elapsedPlayTime = 0;
     sim.doorEnergy = 0;
     sim.doorPulse = 0;
@@ -789,11 +798,21 @@
   // State Transitions & UI Management
   // --------------------------------------------------------------------------
   function setGameState(nextState) {
+    const allowed = VALID_TRANSITIONS[sim.state];
+    if (!allowed || !allowed.has(nextState)) {
+      return false;
+    }
+    if ((sim.state === STATES.WIN || sim.state === STATES.LOSE) &&
+        nextState === STATES.PLAYING && sim.sessionEnded) {
+      return false;
+    }
+
     if (nextState !== STATES.PLAYING) {
       releaseDraggedNode();
     }
-    if (nextState === STATES.MENU) {
+    if (nextState === STATES.MENU || nextState === STATES.WIN || nextState === STATES.LOSE) {
       sim.pausedByInstructions = false;
+      if (dom.instructionsPanel) dom.instructionsPanel.classList.add('hidden');
     }
 
     sim.state = nextState;
@@ -813,38 +832,49 @@
 
     const isEnded = nextState === STATES.WIN || nextState === STATES.LOSE;
     if (dom.completionOverlay) dom.completionOverlay.classList.toggle('hidden', !isEnded);
+    if (!isEnded && dom.completionCard) {
+      dom.completionCard.classList.remove('victory-theme');
+      dom.completionCard.classList.remove('defeat-theme');
+    }
 
     // Recompute viewport safe-area alignment when HUD visibility changes
     resizeCanvas();
+    return true;
   }
 
   function startSelectedLevel(levelIdx = sim.selectedLevelIndex) {
     audio.unlock();
+    if (dom.instructionsPanel) dom.instructionsPanel.classList.add('hidden');
     loadLevel(levelIdx);
     setGameState(STATES.PLAYING);
     audio.playMarimba(0, sim.level.railCount, 0.12, 0);
   }
 
   function openInstructions(fromGameplay) {
+    if (sim.state === STATES.WIN || sim.state === STATES.LOSE) return;
     if (fromGameplay && sim.state === STATES.PLAYING) {
       sim.pausedByInstructions = true;
       setGameState(STATES.PAUSED);
-    } else {
+    } else if (sim.state === STATES.MENU || sim.state === STATES.PAUSED) {
       sim.pausedByInstructions = false;
+    } else {
+      return;
     }
     if (dom.instructionsPanel) dom.instructionsPanel.classList.remove('hidden');
   }
 
   function closeInstructions() {
     if (dom.instructionsPanel) dom.instructionsPanel.classList.add('hidden');
-    if (sim.pausedByInstructions) {
+    if (sim.pausedByInstructions && sim.state === STATES.PAUSED) {
       sim.pausedByInstructions = false;
       setGameState(STATES.PLAYING);
+    } else {
+      sim.pausedByInstructions = false;
     }
   }
 
   function finishLevel(won, reasonText) {
-    if (sim.sessionEnded || sim.state === STATES.WIN || sim.state === STATES.LOSE) {
+    if (sim.state !== STATES.PLAYING || sim.sessionEnded) {
       return;
     }
     sim.sessionEnded = true;
@@ -1253,10 +1283,14 @@
   // Simulation Update (Delta-Time Driven)
   // --------------------------------------------------------------------------
   function update(dt) {
+    if (sim.state === STATES.PAUSED || dt <= 0) {
+      return;
+    }
+
     sim.time += dt;
     sim.doorPulse = Math.max(0, sim.doorPulse - dt * 2.5);
 
-    // Ambient dust always drifts gently
+    // Ambient dust always drifts gently outside pause stasis
     for (const d of sim.ambientDust) {
       d.y += d.vy * dt;
       d.x += (d.vx + Math.sin(sim.time * 0.8 + d.phase) * 5) * dt;
@@ -1285,7 +1319,7 @@
       return;
     }
 
-    if (sim.state !== STATES.PLAYING || dt <= 0) {
+    if (sim.state !== STATES.PLAYING) {
       return;
     }
 
@@ -1300,7 +1334,7 @@
       h.beingHarvested = false;
 
       if (h.driftAmp > 0) {
-        h.currentCol = h.baseCol + Math.sin(sim.time * h.driftSpeed + h.phase) * h.driftAmp;
+        h.currentCol = h.baseCol + Math.sin(sim.elapsedPlayTime * h.driftSpeed + h.phase) * h.driftAmp;
         h.currentCol = Math.max(0.4, Math.min(cfg.colCount - 1.4, h.currentCol));
         h.x = getColX(h.currentCol, cfg.colCount);
       }
@@ -2993,7 +3027,11 @@
   // --------------------------------------------------------------------------
   // UI Event Bindings
   // --------------------------------------------------------------------------
+  let eventsBound = false;
+
   function bindEvents() {
+    if (eventsBound) return;
+    eventsBound = true;
     window.addEventListener('resize', resizeCanvas);
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', resizeCanvas);
@@ -3012,6 +3050,7 @@
 
     dom.levelCards.forEach((card) => {
       onClick(card, () => {
+        if (sim.state !== STATES.MENU) return;
         audio.unlock();
         audio.playUiClick();
         const idx = Number(card.dataset.level);
@@ -3023,11 +3062,13 @@
     });
 
     onClick(dom.btnPlay, () => {
+      if (sim.state !== STATES.MENU) return;
       audio.unlock();
       audio.playUiClick();
       startSelectedLevel(sim.selectedLevelIndex);
     });
     onClick(dom.btnHowToPlay, () => {
+      if (sim.state !== STATES.MENU) return;
       audio.unlock();
       audio.playUiClick();
       openInstructions(false);
@@ -3042,12 +3083,14 @@
       closeInstructions();
     });
     onClick(dom.btnHudHelp, (e) => {
+      if (sim.state !== STATES.PLAYING) return;
       audio.playUiClick();
       blurIfPointerActivated(e, dom.btnHudHelp);
       openInstructions(true);
     });
 
     onClick(dom.btnFlipPolarity, (e) => {
+      if (sim.state !== STATES.PLAYING) return;
       audio.unlock();
       blurIfPointerActivated(e, dom.btnFlipPolarity);
       flipSelectedNodePolarity();
@@ -3058,42 +3101,50 @@
     });
     onClick(dom.btnMenuMute, () => audio.toggle());
     onClick(dom.btnPause, (e) => {
+      if (sim.state !== STATES.PLAYING && sim.state !== STATES.PAUSED) return;
       audio.playUiClick();
       blurIfPointerActivated(e, dom.btnPause);
       if (sim.state === STATES.PLAYING) setGameState(STATES.PAUSED);
       else if (sim.state === STATES.PAUSED) setGameState(STATES.PLAYING);
     });
     onClick(dom.btnRestart, (e) => {
+      if (sim.state === STATES.MENU) return;
       audio.playUiClick();
       blurIfPointerActivated(e, dom.btnRestart);
       startSelectedLevel(sim.selectedLevelIndex);
     });
 
     onClick(dom.btnResume, () => {
+      if (sim.state !== STATES.PAUSED) return;
       audio.playUiClick();
       setGameState(STATES.PLAYING);
     });
     onClick(dom.btnPauseRestart, () => {
+      if (sim.state !== STATES.PAUSED) return;
       audio.playUiClick();
       startSelectedLevel(sim.selectedLevelIndex);
     });
     onClick(dom.btnPauseMenu, () => {
+      if (sim.state !== STATES.PAUSED) return;
       audio.playUiClick();
       loadLevel(sim.selectedLevelIndex);
       setGameState(STATES.MENU);
     });
 
     onClick(dom.btnNextLevel, () => {
+      if (sim.state !== STATES.WIN) return;
       audio.playUiClick();
       const nextIdx = Math.min(LEVELS.length - 1, sim.selectedLevelIndex + 1);
       dom.levelCards.forEach((c) => c.classList.toggle('selected', Number(c.dataset.level) === nextIdx));
       startSelectedLevel(nextIdx);
     });
     onClick(dom.btnCompletionRestart, () => {
+      if (sim.state !== STATES.WIN && sim.state !== STATES.LOSE) return;
       audio.playUiClick();
       startSelectedLevel(sim.selectedLevelIndex);
     });
     onClick(dom.btnCompletionMenu, () => {
+      if (sim.state !== STATES.WIN && sim.state !== STATES.LOSE) return;
       audio.playUiClick();
       loadLevel(sim.selectedLevelIndex);
       setGameState(STATES.MENU);
@@ -3104,6 +3155,8 @@
   // Main requestAnimationFrame Loop
   // --------------------------------------------------------------------------
   let lastFrameTime = 0;
+  let rafId = null;
+  let booted = false;
 
   function mainLoop(timestamp) {
     const safeTs = Number.isFinite(timestamp) ? timestamp : 0;
@@ -3115,20 +3168,23 @@
     update(dt);
     render();
 
-    requestAnimationFrame(mainLoop);
+    rafId = requestAnimationFrame(mainLoop);
   }
 
   // --------------------------------------------------------------------------
   // Bootstrap
   // --------------------------------------------------------------------------
   function boot() {
-    if (!dom.canvas || !ctx) return;
+    if (booted || !dom.canvas || !ctx) return;
+    booted = true;
     resizeCanvas();
     initAmbientBackdrop();
     loadLevel(0);
     setGameState(STATES.MENU);
     bindEvents();
-    requestAnimationFrame(mainLoop);
+    if (rafId === null) {
+      rafId = requestAnimationFrame(mainLoop);
+    }
   }
 
   boot();

@@ -173,25 +173,107 @@
   class AcousticSynth {
     constructor() {
       this.ctx = null;
+      this.masterGain = null;
       this.enabled = true;
-      this.lastShortBuzz = 0;
-      this.lastHarvestChime = 0;
+      this.lastRawCtxTime = -1;
+      this.simTimeAtCtxAnchor = 0;
+      this.lastUiClick = -10;
+      this.lastPolarityTime = -10;
+      this.lastMarimbaTime = -10;
+      this.lastShortBuzz = -10;
+      this.lastHarvestChime = -10;
+      this.lastTickTime = -10;
+      this.lastClampTime = -10;
+      this.activeVoiceEnds = [];
+      this.maxVoices = 16;
+    }
+
+    getClock() {
+      const rawCtx = this.ctx && Number.isFinite(this.ctx.currentTime) ? this.ctx.currentTime : 0;
+      const simT = Number.isFinite(sim.time) ? sim.time : 0;
+      if (rawCtx > this.lastRawCtxTime) {
+        this.lastRawCtxTime = rawCtx;
+        this.simTimeAtCtxAnchor = simT;
+        return rawCtx;
+      }
+      return rawCtx + Math.max(0, simT - this.simTimeAtCtxAnchor);
+    }
+
+    resetFallbackTiming() {
+      const rawCtx = this.ctx && Number.isFinite(this.ctx.currentTime) ? this.ctx.currentTime : 0;
+      if (rawCtx > this.lastRawCtxTime && this.lastRawCtxTime >= 0) {
+        this.simTimeAtCtxAnchor = Number.isFinite(sim.time) ? sim.time : 0;
+        return;
+      }
+      this.lastRawCtxTime = -1;
+      this.simTimeAtCtxAnchor = 0;
+      this.activeVoiceEnds.length = 0;
+      this.lastUiClick = -10;
+      this.lastPolarityTime = -10;
+      this.lastMarimbaTime = -10;
+      this.lastShortBuzz = -10;
+      this.lastHarvestChime = -10;
+      this.lastTickTime = -10;
+      this.lastClampTime = -10;
+    }
+
+    isReady() {
+      return Boolean(
+        this.enabled &&
+        this.ctx &&
+        this.ctx.state === 'running' &&
+        typeof this.ctx.createOscillator === 'function' &&
+        typeof this.ctx.createGain === 'function'
+      );
+    }
+
+    pruneVoices(nowClock) {
+      for (let i = this.activeVoiceEnds.length - 1; i >= 0; i--) {
+        if (this.activeVoiceEnds[i] <= nowClock) {
+          this.activeVoiceEnds[i] = this.activeVoiceEnds[this.activeVoiceEnds.length - 1];
+          this.activeVoiceEnds.pop();
+        }
+      }
+    }
+
+    ensureMasterGain() {
+      if (!this.ctx || typeof this.ctx.createGain !== 'function') return null;
+      if (!this.masterGain) {
+        try {
+          const master = this.ctx.createGain();
+          if (master && master.gain && typeof master.connect === 'function') {
+            master.gain.setValueAtTime(this.enabled ? 1 : 0, this.ctx.currentTime || 0);
+            master.connect(this.ctx.destination);
+            this.masterGain = master;
+          }
+        } catch (_) {
+          this.masterGain = null;
+        }
+      }
+      return this.masterGain;
     }
 
     unlock() {
-      if (!this.enabled) return;
+      if (!this.enabled || typeof window === 'undefined') return;
       try {
         if (!this.ctx) {
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          if (AudioCtx) {
+          if (typeof AudioCtx === 'function') {
             this.ctx = new AudioCtx();
           }
         }
-        if (this.ctx && this.ctx.state === 'suspended') {
-          this.ctx.resume().catch(() => {});
+        if (!this.ctx) return;
+        this.ensureMasterGain();
+        if (this.masterGain && this.masterGain.gain) {
+          this.masterGain.gain.setValueAtTime(1, this.ctx.currentTime || 0);
+        }
+        if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+          const res = this.ctx.resume();
+          if (res && typeof res.catch === 'function') res.catch(() => {});
         }
       } catch (_) {
         this.ctx = null;
+        this.masterGain = null;
       }
     }
 
@@ -199,210 +281,231 @@
       this.enabled = !this.enabled;
       if (dom.muteIcon) dom.muteIcon.textContent = this.enabled ? '♪ ON' : '♪ OFF';
       if (dom.btnMenuMute) dom.btnMenuMute.textContent = this.enabled ? 'SOUND: ON' : 'SOUND: OFF';
+      try {
+        if (this.masterGain && this.masterGain.gain && this.ctx) {
+          this.masterGain.gain.setValueAtTime(this.enabled ? 1 : 0, this.ctx.currentTime || 0);
+        }
+      } catch (_) {}
       if (this.enabled) {
         this.unlock();
         this.playUiClick();
+      } else {
+        this.activeVoiceEnds.length = 0;
+      }
+    }
+
+    triggerTone({
+      type = 'sine',
+      freq = 440,
+      endFreq = null,
+      rampMode = 'exp',
+      peakGain = 0.06,
+      attack = 0,
+      duration = 0.1,
+      stopPad = 0.02,
+      delay = 0
+    }) {
+      if (!this.isReady()) return false;
+      const clockNow = this.getClock();
+      this.pruneVoices(clockNow);
+      if (this.activeVoiceEnds.length >= this.maxVoices) return false;
+
+      try {
+        const audioNow = (Number.isFinite(this.ctx.currentTime) ? this.ctx.currentTime : 0) + Math.max(0, delay);
+        const stopAt = audioNow + duration + stopPad;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        if (!osc || !gain || !osc.frequency || !gain.gain) return false;
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioNow);
+        if (endFreq !== null && endFreq > 0) {
+          if (rampMode === 'linear' && typeof osc.frequency.linearRampToValueAtTime === 'function') {
+            osc.frequency.linearRampToValueAtTime(endFreq, audioNow + duration);
+          } else if (typeof osc.frequency.exponentialRampToValueAtTime === 'function') {
+            osc.frequency.exponentialRampToValueAtTime(endFreq, audioNow + duration);
+          }
+        }
+
+        if (attack > 0) {
+          gain.gain.setValueAtTime(0.001, audioNow);
+          gain.gain.exponentialRampToValueAtTime(peakGain, audioNow + attack);
+        } else {
+          gain.gain.setValueAtTime(peakGain, audioNow);
+        }
+        gain.gain.exponentialRampToValueAtTime(0.0008, audioNow + duration);
+
+        const dest = this.ensureMasterGain() || this.ctx.destination;
+        osc.connect(gain);
+        gain.connect(dest);
+        osc.onended = () => {
+          try { if (typeof osc.disconnect === 'function') osc.disconnect(); } catch (_) {}
+          try { if (typeof gain.disconnect === 'function') gain.disconnect(); } catch (_) {}
+        };
+        osc.start(audioNow);
+        osc.stop(stopAt);
+
+        this.activeVoiceEnds.push(clockNow + Math.max(0, delay) + duration + stopPad);
+        return true;
+      } catch (_) {
+        return false;
       }
     }
 
     playUiClick() {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(520, now);
-      osc.frequency.exponentialRampToValueAtTime(280, now + 0.045);
-      gain.gain.setValueAtTime(0.055, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.06);
+      const clockNow = this.getClock();
+      if (clockNow - this.lastUiClick < 0.04) return;
+      if (this.triggerTone({
+        type: 'triangle',
+        freq: 520,
+        endFreq: 280,
+        peakGain: 0.055,
+        duration: 0.055,
+        stopPad: 0.005
+      })) {
+        this.lastUiClick = clockNow;
+      }
     }
 
     playPolarityFlip() {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(420, now);
-      osc.frequency.exponentialRampToValueAtTime(640, now + 0.07);
-      gain.gain.setValueAtTime(0.075, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.1);
+      const clockNow = this.getClock();
+      if (clockNow - this.lastPolarityTime < 0.05) return;
+      if (this.triggerTone({
+        type: 'sine',
+        freq: 420,
+        endFreq: 640,
+        peakGain: 0.075,
+        duration: 0.09,
+        stopPad: 0.01
+      })) {
+        this.lastPolarityTime = clockNow;
+      }
     }
 
     playHarvestPulse(synergy = false) {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-      const now = this.ctx.currentTime;
-      if (now - this.lastHarvestChime < 0.28) return;
-      this.lastHarvestChime = now;
-
-      const freq = synergy ? 784.0 : 587.33;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.032, now + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.18);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.2);
+      const clockNow = this.getClock();
+      if (clockNow - this.lastHarvestChime < 0.28) return;
+      if (this.triggerTone({
+        type: 'sine',
+        freq: synergy ? 784.0 : 587.33,
+        peakGain: 0.032,
+        attack: 0.012,
+        duration: 0.18,
+        stopPad: 0.02
+      })) {
+        this.lastHarvestChime = clockNow;
+      }
     }
 
     playDoorUnlock() {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(140, now);
-      osc.frequency.exponentialRampToValueAtTime(280, now + 0.35);
-      gain.gain.setValueAtTime(0.09, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.44);
+      this.triggerTone({
+        type: 'triangle',
+        freq: 140,
+        endFreq: 280,
+        peakGain: 0.09,
+        duration: 0.42,
+        stopPad: 0.02
+      });
     }
 
     playDefeatTone() {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
       [329.63, 261.63, 196.0].forEach((freq, i) => {
-        setTimeout(() => {
-          if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-          const now = this.ctx.currentTime;
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(freq, now);
-          gain.gain.setValueAtTime(0.08, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.38);
-        }, i * 110);
+        this.triggerTone({
+          type: 'triangle',
+          freq,
+          peakGain: 0.08,
+          duration: 0.36,
+          stopPad: 0.02,
+          delay: i * 0.11
+        });
       });
     }
 
     playMarimba(railIndex, railCount, gainVal = 0.14, colOffset = 0) {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-      const now = this.ctx.currentTime;
+      const clockNow = this.getClock();
+      if (clockNow - this.lastMarimbaTime < 0.05) return;
       const pitchIdx = Math.max(0, Math.min(RAIL_FREQUENCIES.length - 1, railCount - 1 - railIndex));
       const baseFreq = RAIL_FREQUENCIES[pitchIdx];
       // For single-rail Level 1, shift pitch subtly by column like marimba bars
       const freq = railCount === 1 ? baseFreq * Math.pow(2, (colOffset % 5) / 12) : baseFreq;
 
-      const osc = this.ctx.createOscillator();
-      const overtone = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      const overGain = this.ctx.createGain();
-
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-
-      overtone.type = 'triangle';
-      overtone.frequency.setValueAtTime(freq * 4, now);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.42);
-
-      overGain.gain.setValueAtTime(gainVal * 0.35, now);
-      overGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.09);
-
-      osc.connect(gain);
-      overtone.connect(overGain);
-      overGain.connect(gain);
-      gain.connect(this.ctx.destination);
-
-      osc.start(now);
-      overtone.start(now);
-      osc.stop(now + 0.45);
-      overtone.stop(now + 0.12);
+      const playedBase = this.triggerTone({
+        type: 'sine',
+        freq,
+        peakGain: gainVal,
+        attack: 0.012,
+        duration: 0.42,
+        stopPad: 0.03
+      });
+      if (playedBase) {
+        this.lastMarimbaTime = clockNow;
+        this.triggerTone({
+          type: 'triangle',
+          freq: freq * 4,
+          peakGain: gainVal * 0.35,
+          duration: 0.09,
+          stopPad: 0.03
+        });
+      }
     }
 
     playShortWarning() {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-      const now = this.ctx.currentTime;
-      if (now - this.lastShortBuzz < 0.65) return;
-      this.lastShortBuzz = now;
-
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(118, now);
-      osc.frequency.linearRampToValueAtTime(84, now + 0.18);
-
-      gain.gain.setValueAtTime(0.055, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.22);
+      const clockNow = this.getClock();
+      if (clockNow - this.lastShortBuzz < 0.65) return;
+      if (this.triggerTone({
+        type: 'sawtooth',
+        freq: 118,
+        endFreq: 84,
+        rampMode: 'linear',
+        peakGain: 0.055,
+        duration: 0.2,
+        stopPad: 0.02
+      })) {
+        this.lastShortBuzz = clockNow;
+      }
     }
 
     playDampenerTick(beatIndex = 0) {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(beatIndex === 0 ? 480 : 390, now);
-      osc.frequency.exponentialRampToValueAtTime(220, now + 0.04);
-      gain.gain.setValueAtTime(0.035, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.06);
+      const clockNow = this.getClock();
+      if (clockNow - this.lastTickTime < 0.12) return;
+      if (this.triggerTone({
+        type: 'triangle',
+        freq: beatIndex === 0 ? 480 : 390,
+        endFreq: 220,
+        peakGain: 0.035,
+        duration: 0.05,
+        stopPad: 0.01
+      })) {
+        this.lastTickTime = clockNow;
+      }
     }
 
     playDampenerClamp() {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(155, now);
-      osc.frequency.exponentialRampToValueAtTime(62, now + 0.11);
-
-      gain.gain.setValueAtTime(0.11, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.13);
+      const clockNow = this.getClock();
+      if (clockNow - this.lastClampTime < 0.18) return;
+      if (this.triggerTone({
+        type: 'triangle',
+        freq: 155,
+        endFreq: 62,
+        peakGain: 0.11,
+        duration: 0.12,
+        stopPad: 0.01
+      })) {
+        this.lastClampTime = clockNow;
+      }
     }
 
     playVictoryChord() {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
       [0, 1, 2, 4].forEach((idx, i) => {
-        setTimeout(() => {
-          if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-          const now = this.ctx.currentTime;
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(RAIL_FREQUENCIES[idx], now);
-          gain.gain.setValueAtTime(0.001, now);
-          gain.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.85);
-        }, i * 85);
+        this.triggerTone({
+          type: 'sine',
+          freq: RAIL_FREQUENCIES[idx],
+          peakGain: 0.12,
+          attack: 0.02,
+          duration: 0.8,
+          stopPad: 0.05,
+          delay: i * 0.085
+        });
       });
     }
   }
@@ -669,6 +772,7 @@
     sim.hoveredNodeId = null;
     sim.selectedNodeId = 0;
     clearAllParticles();
+    audio.resetFallbackTiming();
     sim.dampenerClock = 0;
     sim.dampenerBeatPhase = 0;
     sim.dampenerCycleNorm = 0;
@@ -3381,6 +3485,8 @@
     // Never trigger game controls while user is typing in any input/editable field
     const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
     if (isEditableTarget(e.target) || isEditableTarget(activeEl)) return;
+
+    audio.unlock();
 
     const keyId = e.code || e.key;
     if (keyId) heldKeys.add(keyId);

@@ -1668,14 +1668,42 @@
 
   function drawStaticArchitecture(targetCtx, railCount) {
     targetCtx.save();
+
+    // Recessed acoustic vault coffer arches & perspective pilasters in background
+    const pilasterXs = [58, 1228];
+    for (const px of pilasterXs) {
+      const pGrad = targetCtx.createLinearGradient(px - 22, 0, px + 22, 0);
+      pGrad.addColorStop(0, '#140c0a');
+      pGrad.addColorStop(0.5, '#2b1a13');
+      pGrad.addColorStop(1, '#100908');
+      targetCtx.fillStyle = pGrad;
+      targetCtx.fillRect(px - 20, 62, 40, STAGE.hearthY - 68);
+      targetCtx.strokeStyle = 'rgba(205, 133, 63, 0.16)';
+      targetCtx.lineWidth = 1;
+      targetCtx.strokeRect(px - 20, 62, 40, STAGE.hearthY - 68);
+    }
+
+    // Subtle stepped acoustic amphitheater tiers behind stage
+    for (let step = 0; step < 3; step++) {
+      const sy = 445 + step * 44;
+      targetCtx.fillStyle = `rgba(28, 17, 14, ${0.22 + step * 0.08})`;
+      targetCtx.fillRect(88, sy, 1080, 18);
+      targetCtx.strokeStyle = 'rgba(186, 118, 58, 0.08)';
+      targetCtx.lineWidth = 1;
+      targetCtx.beginPath();
+      targetCtx.moveTo(88, sy);
+      targetCtx.lineTo(1168, sy);
+      targetCtx.stroke();
+    }
+
     // Arched acoustic hall tiers & radial ribs in deep background
     for (let tier = 0; tier < 4; tier++) {
       const rx = 560 - tier * 85;
       const ry = 270 - tier * 42;
       targetCtx.beginPath();
       targetCtx.ellipse(585, 440, rx, ry, 0, Math.PI, Math.PI * 2);
-      targetCtx.strokeStyle = `rgba(176, 108, 52, ${0.09 + tier * 0.035})`;
-      targetCtx.lineWidth = 2;
+      targetCtx.strokeStyle = `rgba(196, 124, 62, ${0.11 + tier * 0.04})`;
+      targetCtx.lineWidth = tier === 0 ? 3 : 2;
       targetCtx.stroke();
     }
 
@@ -1684,17 +1712,18 @@
       targetCtx.beginPath();
       targetCtx.moveTo(585 + Math.cos(angle) * 305, 440 + Math.sin(angle) * 144);
       targetCtx.lineTo(585 + Math.cos(angle) * 560, 440 + Math.sin(angle) * 270);
-      targetCtx.strokeStyle = 'rgba(176, 108, 52, 0.075)';
+      targetCtx.strokeStyle = 'rgba(196, 124, 62, 0.085)';
       targetCtx.lineWidth = 1.5;
       targetCtx.stroke();
     }
 
+    // Volumetric warm amber acoustic hall spotlights
     const beamX = [280, 560, 840];
     for (let i = 0; i < beamX.length; i++) {
       const x = beamX[i];
       const beamGrad = targetCtx.createLinearGradient(x, 40, x, 640);
-      beamGrad.addColorStop(0, 'rgba(255, 186, 92, 0.08)');
-      beamGrad.addColorStop(0.55, 'rgba(255, 130, 52, 0.03)');
+      beamGrad.addColorStop(0, 'rgba(255, 196, 102, 0.095)');
+      beamGrad.addColorStop(0.55, 'rgba(255, 130, 52, 0.035)');
       beamGrad.addColorStop(1, 'rgba(255, 90, 20, 0)');
       targetCtx.fillStyle = beamGrad;
       targetCtx.beginPath();
@@ -1709,51 +1738,91 @@
     const topBound = railCount === 1 ? getRailY(0, 1) - 64 : STAGE.top - 30;
     const botBound = railCount === 1 ? getRailY(0, 1) + 64 : STAGE.bottom + 34;
 
-    // Left Bronze Acoustic Pylon
+    // Left Bronze Acoustic Pylon with specular bevel & shadow
+    targetCtx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    roundRect(targetCtx, STAGE.left - 24, topBound + 5, 32, botBound - topBound, 8);
+    targetCtx.fill();
+
     const pylonGrad = targetCtx.createLinearGradient(STAGE.left - 34, 0, STAGE.left + 8, 0);
     pylonGrad.addColorStop(0, '#2a1a12');
-    pylonGrad.addColorStop(0.5, '#694022');
-    pylonGrad.addColorStop(1, '#331f14');
+    pylonGrad.addColorStop(0.45, '#7c4b27');
+    pylonGrad.addColorStop(0.7, '#58341b');
+    pylonGrad.addColorStop(1, '#2a1810');
     targetCtx.fillStyle = pylonGrad;
-    targetCtx.strokeStyle = 'rgba(214, 143, 74, 0.45)';
+    targetCtx.strokeStyle = 'rgba(224, 155, 84, 0.5)';
     targetCtx.lineWidth = 1.5;
     roundRect(targetCtx, STAGE.left - 28, topBound, 32, botBound - topBound, 8);
     targetCtx.fill();
     targetCtx.stroke();
 
     // Right Conduit Bus Frame feeding into the Auxiliary Door
+    targetCtx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    roundRect(targetCtx, STAGE.right, topBound + 5, 32, botBound - topBound, 8);
+    targetCtx.fill();
+
     const busGrad = targetCtx.createLinearGradient(STAGE.right - 6, 0, STAGE.right + 28, 0);
     busGrad.addColorStop(0, '#362116');
-    busGrad.addColorStop(0.5, '#7c4c29');
-    busGrad.addColorStop(1, '#2b1911');
+    busGrad.addColorStop(0.45, '#8a552e');
+    busGrad.addColorStop(0.75, '#59341b');
+    busGrad.addColorStop(1, '#26160f');
     targetCtx.fillStyle = busGrad;
     roundRect(targetCtx, STAGE.right - 4, topBound, 32, botBound - topBound, 8);
     targetCtx.fill();
     targetCtx.stroke();
 
-    // Bronze rivets along left pylon & right bus frame
-    targetCtx.fillStyle = '#d99a56';
+    // Recessed copper bus stripe & 3D domed bronze rivets along left pylon & right bus frame
+    targetCtx.fillStyle = 'rgba(235, 138, 62, 0.28)';
+    targetCtx.fillRect(STAGE.left - 14, topBound + 10, 4, botBound - topBound - 20);
+    targetCtx.fillRect(STAGE.right + 10, topBound + 10, 4, botBound - topBound - 20);
+
     for (let ry = topBound + 14; ry <= botBound - 14; ry += 32) {
-      targetCtx.beginPath();
-      targetCtx.arc(STAGE.left - 12, ry, 2.2, 0, Math.PI * 2);
-      targetCtx.arc(STAGE.right + 12, ry, 2.2, 0, Math.PI * 2);
-      targetCtx.fill();
+      for (const rx of [STAGE.left - 12, STAGE.right + 12]) {
+        targetCtx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        targetCtx.beginPath();
+        targetCtx.arc(rx + 0.8, ry + 1.2, 2.6, 0, Math.PI * 2);
+        targetCtx.fill();
+
+        targetCtx.fillStyle = '#e0a25e';
+        targetCtx.beginPath();
+        targetCtx.arc(rx, ry, 2.4, 0, Math.PI * 2);
+        targetCtx.fill();
+
+        targetCtx.fillStyle = '#fff0c4';
+        targetCtx.beginPath();
+        targetCtx.arc(rx - 0.7, ry - 0.7, 0.8, 0, Math.PI * 2);
+        targetCtx.fill();
+      }
     }
 
-    // Amphitheater stone-bronze floor deck
+    // Amphitheater stone-bronze floor deck with recessed plate seams & specular lip
     const floorGrad = targetCtx.createLinearGradient(0, STAGE.hearthY - 12, 0, WORLD_H);
-    floorGrad.addColorStop(0, '#1e1414');
-    floorGrad.addColorStop(0.3, '#130c0e');
-    floorGrad.addColorStop(1, '#090608');
+    floorGrad.addColorStop(0, '#261918');
+    floorGrad.addColorStop(0.28, '#160e10');
+    floorGrad.addColorStop(1, '#080507');
     targetCtx.fillStyle = floorGrad;
     targetCtx.fillRect(0, STAGE.hearthY - 6, WORLD_W, WORLD_H - STAGE.hearthY + 6);
 
-    targetCtx.strokeStyle = 'rgba(205, 133, 63, 0.32)';
-    targetCtx.lineWidth = 1.5;
+    targetCtx.strokeStyle = 'rgba(218, 148, 76, 0.36)';
+    targetCtx.lineWidth = 1.6;
     targetCtx.beginPath();
-    targetCtx.moveTo(60, STAGE.hearthY - 6);
+    targetCtx.moveTo(40, STAGE.hearthY - 6);
     targetCtx.lineTo(WORLD_W - 40, STAGE.hearthY - 6);
     targetCtx.stroke();
+
+    targetCtx.strokeStyle = 'rgba(255, 224, 165, 0.12)';
+    targetCtx.lineWidth = 1;
+    targetCtx.beginPath();
+    targetCtx.moveTo(40, STAGE.hearthY - 4.5);
+    targetCtx.lineTo(WORLD_W - 40, STAGE.hearthY - 4.5);
+    targetCtx.stroke();
+
+    targetCtx.strokeStyle = 'rgba(180, 112, 54, 0.12)';
+    for (let sx = 120; sx < WORLD_W - 80; sx += 160) {
+      targetCtx.beginPath();
+      targetCtx.moveTo(sx, STAGE.hearthY - 5);
+      targetCtx.lineTo(sx - 28, WORLD_H);
+      targetCtx.stroke();
+    }
     targetCtx.restore();
   }
 
@@ -1900,16 +1969,33 @@
       drawStaticArchitecture(ctx, railCount);
     }
 
-    // Dynamic conduit cable connecting rail bus to Auxiliary Door
+    // Dynamic conduit cable & armored sleeves connecting rail bus to Auxiliary Door
     const topBound = railCount === 1 ? getRailY(0, 1) - 64 : STAGE.top - 30;
     const botBound = railCount === 1 ? getRailY(0, 1) + 64 : STAGE.bottom + 34;
     const busMidY = (topBound + botBound) * 0.5;
-    ctx.strokeStyle = sim.doorEnergy > 0 ? 'rgba(255, 204, 96, 0.7)' : 'rgba(184, 115, 51, 0.45)';
-    ctx.lineWidth = 6;
+    const energyRatio = sim.level.energyTarget > 0 ? Math.min(1, sim.doorEnergy / sim.level.energyTarget) : 0;
+
+    ctx.fillStyle = '#382216';
+    ctx.strokeStyle = 'rgba(218, 150, 82, 0.45)';
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, STAGE.right + 26, busMidY - 8, STAGE.doorX - (STAGE.right + 26), 16, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = energyRatio > 0 ? `rgba(255, 206, 102, ${0.45 + energyRatio * 0.5})` : 'rgba(184, 115, 51, 0.45)';
+    ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(STAGE.right + 26, busMidY);
     ctx.lineTo(STAGE.doorX, busMidY);
     ctx.stroke();
+
+    if (energyRatio > 0) {
+      const pulseX = STAGE.right + 28 + ((sim.time * 42) % Math.max(4, STAGE.doorX - STAGE.right - 32));
+      ctx.fillStyle = '#fff0b8';
+      ctx.beginPath();
+      ctx.arc(pulseX, busMidY, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Floating ambient golden motes
     for (let i = 0; i < sim.ambientDust.length; i++) {
@@ -1942,10 +2028,11 @@
         ctx.stroke();
       }
 
+      // Volumetric rising heat plume & staggered thermal distortion ribbons
       if (intensity > 0.02) {
         const plumeGrad = ctx.createLinearGradient(h.x, STAGE.hearthY, h.x, plumeTop);
-        plumeGrad.addColorStop(0, `rgba(255, 98, 28, ${(h.beingHarvested ? 0.40 : 0.32) * intensity})`);
-        plumeGrad.addColorStop(0.5, `rgba(255, 142, 48, ${(h.beingHarvested ? 0.23 : 0.17) * intensity})`);
+        plumeGrad.addColorStop(0, `rgba(255, 98, 28, ${(h.beingHarvested ? 0.42 : 0.32) * intensity})`);
+        plumeGrad.addColorStop(0.5, `rgba(255, 142, 48, ${(h.beingHarvested ? 0.24 : 0.17) * intensity})`);
         plumeGrad.addColorStop(1, 'rgba(255, 175, 65, 0)');
 
         ctx.fillStyle = plumeGrad;
@@ -1957,17 +2044,28 @@
         ctx.closePath();
         ctx.fill();
 
+        // Warm floor bounce reflection under active brazier
+        const floorBounce = ctx.createRadialGradient(h.x, STAGE.hearthY + 14, 4, h.x, STAGE.hearthY + 14, h.widthPx * 0.72);
+        floorBounce.addColorStop(0, `rgba(255, 132, 44, ${0.22 * intensity})`);
+        floorBounce.addColorStop(1, 'rgba(255, 80, 16, 0)');
+        ctx.fillStyle = floorBounce;
+        ctx.beginPath();
+        ctx.ellipse(h.x, STAGE.hearthY + 16, h.widthPx * 0.7, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+
         // Lightweight rising thermal distortion shimmer ribbons
-        ctx.strokeStyle = `rgba(255, 206, 120, ${0.14 * intensity})`;
-        ctx.lineWidth = 1.4;
-        for (let r = 0; r < 2; r++) {
-          const offsetX = (r === 0 ? -0.18 : 0.18) * h.widthPx;
+        for (let r = 0; r < 3; r++) {
+          const offsetX = (r - 1) * 0.22 * h.widthPx;
+          ctx.strokeStyle = r === 1
+            ? `rgba(255, 224, 152, ${0.15 * intensity})`
+            : `rgba(255, 148, 62, ${0.11 * intensity})`;
+          ctx.lineWidth = r === 1 ? 1.6 : 1.2;
           ctx.beginPath();
           for (let step = 0; step <= 6; step++) {
             const frac = step / 6;
             const sy = STAGE.hearthY - frac * plumeH * 0.92;
-            const sway = Math.sin(sim.time * 3.8 + h.phase + frac * 5 + r * 2.1) * (5 + frac * 4);
-            const sx = h.x + offsetX * (1 - frac * 0.25) + sway;
+            const sway = Math.sin(sim.time * (3.6 + r * 0.35) + h.phase + frac * 5.2 + r * 2.1) * (4.5 + frac * 4.5);
+            const sx = h.x + offsetX * (1 - frac * 0.28) + sway;
             if (step === 0) ctx.moveTo(sx, sy);
             else ctx.lineTo(sx, sy);
           }
@@ -1975,21 +2073,30 @@
         }
       }
 
-      // Hearth brazier basin
+      // Cast-bronze hearth brazier basin with beveled rim & inner shadow pit
       const basinW = h.widthPx * 0.92;
       const basinX = h.x - basinW * 0.5;
       const basinY = STAGE.hearthY - 4;
 
-      ctx.fillStyle = heatRatio > 0 ? '#291712' : '#181416';
+      const basinGrad = ctx.createLinearGradient(basinX, basinY, basinX, basinY + 24);
+      basinGrad.addColorStop(0, heatRatio > 0 ? '#4d2b1c' : '#261f22');
+      basinGrad.addColorStop(0.45, heatRatio > 0 ? '#2b1610' : '#181416');
+      basinGrad.addColorStop(1, '#120b0a');
+      ctx.fillStyle = basinGrad;
       ctx.strokeStyle = h.beingHarvested
-        ? 'rgba(255, 209, 102, 0.85)'
+        ? 'rgba(255, 209, 102, 0.88)'
         : heatRatio > 0
-          ? 'rgba(205, 120, 56, 0.58)'
+          ? 'rgba(218, 134, 64, 0.65)'
           : 'rgba(110, 95, 88, 0.35)';
       ctx.lineWidth = h.beingHarvested ? 2 : 1.5;
       roundRect(ctx, basinX, basinY, basinW, 24, 9);
       ctx.fill();
       ctx.stroke();
+
+      // Recessed inner pit
+      ctx.fillStyle = 'rgba(10, 6, 6, 0.72)';
+      roundRect(ctx, basinX + 6, basinY + 4, basinW - 12, 16, 6);
+      ctx.fill();
 
       // Coal bed nodules reflecting cooling progression -> cooled ash
       for (let c = -2; c <= 2; c++) {
@@ -1998,13 +2105,31 @@
         const coalR = 5.5 - Math.abs(c) * 0.6;
         if (heatRatio > 0) {
           const g = Math.round(70 + heatRatio * 125);
-          ctx.fillStyle = `rgba(255, ${g}, 28, ${0.4 + 0.6 * heatRatio})`;
+          ctx.fillStyle = `rgba(255, ${g}, 28, ${0.42 + 0.58 * heatRatio})`;
         } else {
           ctx.fillStyle = '#363033';
         }
         ctx.beginPath();
         ctx.arc(cx, cy, coalR, 0, Math.PI * 2);
         ctx.fill();
+
+        if (heatRatio > 0.25) {
+          ctx.fillStyle = `rgba(255, 240, 175, ${0.45 * heatRatio})`;
+          ctx.beginPath();
+          ctx.arc(cx - 1.2, cy - 1.2, coalR * 0.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Protective bronze brazier grate ribs across the ember pit
+      ctx.strokeStyle = heatRatio > 0 ? 'rgba(92, 54, 34, 0.75)' : 'rgba(65, 56, 58, 0.6)';
+      ctx.lineWidth = 1.6;
+      for (let g = -1; g <= 1; g++) {
+        const gx = h.x + g * (basinW * 0.22);
+        ctx.beginPath();
+        ctx.moveTo(gx, basinY + 4);
+        ctx.lineTo(gx, basinY + 20);
+        ctx.stroke();
       }
 
       if (intensity > 0.02) {
@@ -2066,23 +2191,37 @@
 
       const harvestingHere = activeCols[c];
 
+      // Ambient shadow behind cylindrical resonator tube
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+      roundRect(ctx, cx - pipeW * 0.5 + 3, pipeTop + 4, pipeW, pipeLen, 6);
+      ctx.fill();
+
       const pipeGrad = ctx.createLinearGradient(cx - pipeW * 0.5, 0, cx + pipeW * 0.5, 0);
       pipeGrad.addColorStop(0, '#3a2214');
-      pipeGrad.addColorStop(0.35, harvestingHere ? '#d68942' : '#9c5d30');
-      pipeGrad.addColorStop(0.7, '#64381b');
+      pipeGrad.addColorStop(0.28, harvestingHere ? '#eb9e4d' : '#b26d39');
+      pipeGrad.addColorStop(0.5, harvestingHere ? '#ffd485' : '#cf8a4e');
+      pipeGrad.addColorStop(0.75, '#64381b');
       pipeGrad.addColorStop(1, '#26150c');
 
       ctx.fillStyle = pipeGrad;
-      ctx.strokeStyle = harvestingHere ? 'rgba(255, 209, 102, 0.72)' : 'rgba(184, 115, 51, 0.4)';
+      ctx.strokeStyle = harvestingHere ? 'rgba(255, 209, 102, 0.78)' : 'rgba(184, 115, 51, 0.45)';
       ctx.lineWidth = 1.2;
 
-      roundRect(ctx, cx - pipeW * 0.5, pipeTop, pipeW, pipeLen, 5);
+      roundRect(ctx, cx - pipeW * 0.5, pipeTop, pipeW, pipeLen, 6);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#c88743';
-      ctx.fillRect(cx - pipeW * 0.5 - 2, pipeTop + 8, pipeW + 4, 4);
-      ctx.fillRect(cx - pipeW * 0.5 - 1, pipeTop + pipeLen - 12, pipeW + 2, 4);
+      // Acoustic resonator top aperture & stepped brass collars
+      ctx.fillStyle = 'rgba(12, 7, 5, 0.7)';
+      ctx.beginPath();
+      ctx.ellipse(cx, pipeTop + 4, pipeW * 0.36, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = harvestingHere ? '#f5be6b' : '#c88743';
+      roundRect(ctx, cx - pipeW * 0.5 - 2, pipeTop + 8, pipeW + 4, 4, 2);
+      ctx.fill();
+      roundRect(ctx, cx - pipeW * 0.5 - 1, pipeTop + pipeLen - 12, pipeW + 2, 4, 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -2104,20 +2243,28 @@
         ctx.fillRect(STAGE.left, y - 14, w, 28);
       }
 
+      // Cast shadow below metallic percussion bar
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.fillRect(STAGE.left, y + 5, w, 4);
+
       const railGrad = ctx.createLinearGradient(0, y - 6, 0, y + 6);
       if (rail.shorted) {
         railGrad.addColorStop(0, '#ff8f7a');
         railGrad.addColorStop(0.5, '#a82a24');
         railGrad.addColorStop(1, '#4f1212');
       } else {
-        railGrad.addColorStop(0, '#d8ccb8');
-        railGrad.addColorStop(0.35, '#8e8273');
-        railGrad.addColorStop(0.75, '#4b433b');
-        railGrad.addColorStop(1, '#2a2420');
+        railGrad.addColorStop(0, '#efe3cf');
+        railGrad.addColorStop(0.3, '#a49583');
+        railGrad.addColorStop(0.72, '#544a40');
+        railGrad.addColorStop(1, '#26201c');
       }
 
       ctx.fillStyle = railGrad;
       ctx.fillRect(STAGE.left, y - 5, w, 10);
+
+      // Top brushed-metal highlight edge
+      ctx.fillStyle = rail.shorted ? 'rgba(255, 195, 180, 0.35)' : 'rgba(255, 245, 224, 0.32)';
+      ctx.fillRect(STAGE.left, y - 5, w, 1.5);
 
       ctx.strokeStyle = rail.synergy
         ? 'rgba(255, 224, 128, 0.85)'
@@ -2130,12 +2277,17 @@
       ctx.lineTo(STAGE.right, y);
       ctx.stroke();
 
-      // Permitted rail position stations
+      // Permitted rail position stations with recessed bronze collets
       for (let c = 0; c < cfg.colCount; c++) {
         const cx = getColX(c, cfg.colCount);
-        ctx.fillStyle = 'rgba(255, 224, 172, 0.35)';
+        ctx.fillStyle = 'rgba(20, 13, 10, 0.72)';
         ctx.beginPath();
-        ctx.arc(cx, y, 3, 0, Math.PI * 2);
+        ctx.arc(cx, y, 4.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 224, 172, 0.48)';
+        ctx.beginPath();
+        ctx.arc(cx, y, 2.6, 0, Math.PI * 2);
         ctx.fill();
 
         if (cfg.railCount === 1 && sim.state === STATES.PLAYING) {
@@ -2306,6 +2458,12 @@
         ctx.stroke();
       }
 
+      // Ambient drop shadow grounding the node onto the rail
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(node.x, node.y + r * 0.32, r * 0.95, r * 0.78, 0, 0, Math.PI * 2);
+      ctx.fill();
+
       // Outer bronze-copper metallic housing
       const shellGrad = ctx.createRadialGradient(node.x - 6, node.y - 6, 3, node.x, node.y, r);
       if (node.shorted) {
@@ -2313,13 +2471,15 @@
         shellGrad.addColorStop(0.65, '#99221d');
         shellGrad.addColorStop(1, '#3d0e0d');
       } else if (isPos) {
-        shellGrad.addColorStop(0, '#ffe399');
-        shellGrad.addColorStop(0.55, '#d67428');
-        shellGrad.addColorStop(1, '#5c2b12');
+        shellGrad.addColorStop(0, '#fff0b8');
+        shellGrad.addColorStop(0.45, '#df7e2c');
+        shellGrad.addColorStop(0.82, '#874118');
+        shellGrad.addColorStop(1, '#4a210d');
       } else {
-        shellGrad.addColorStop(0, '#b5f3ff');
-        shellGrad.addColorStop(0.55, '#2b8da3');
-        shellGrad.addColorStop(1, '#163c47');
+        shellGrad.addColorStop(0, '#ccf7ff');
+        shellGrad.addColorStop(0.45, '#339bb3');
+        shellGrad.addColorStop(0.82, '#1d5666');
+        shellGrad.addColorStop(1, '#0e2c35');
       }
 
       ctx.fillStyle = shellGrad;
@@ -2331,6 +2491,21 @@
       ctx.lineWidth = 2.4;
       ctx.stroke();
 
+      // Top-left brushed specular rim highlight & 4 corner bezel rivets
+      ctx.strokeStyle = 'rgba(255, 250, 232, 0.48)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r - 2.5, -Math.PI * 0.88, -Math.PI * 0.22);
+      ctx.stroke();
+
+      ctx.fillStyle = node.shorted ? '#ffaca0' : isPos ? '#ffe29c' : '#a8efff';
+      for (let lug = 0; lug < 4; lug++) {
+        const la = (Math.PI / 4) + (lug * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.arc(node.x + Math.cos(la) * (r * 0.77), node.y + Math.sin(la) * (r * 0.77), 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Temperature arc ring around outer rim
       if (tempNorm > 0.02) {
         ctx.strokeStyle = tempNorm > 0.6 ? '#ff6b2b' : '#ffd166';
@@ -2340,11 +2515,18 @@
         ctx.stroke();
       }
 
-      // Inner dark core plate for crisp polarity glyph
-      ctx.fillStyle = 'rgba(14, 10, 13, 0.74)';
+      // Recessed inner dark dielectric core plate for crisp polarity glyph
+      const coreGrad = ctx.createRadialGradient(node.x - 2, node.y - 2, 1, node.x, node.y, r * 0.56);
+      coreGrad.addColorStop(0, 'rgba(30, 22, 26, 0.92)');
+      coreGrad.addColorStop(1, 'rgba(10, 7, 10, 0.94)');
+      ctx.fillStyle = coreGrad;
       ctx.beginPath();
       ctx.arc(node.x, node.y, r * 0.55, 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.strokeStyle = node.shorted ? 'rgba(255, 107, 87, 0.45)' : isPos ? 'rgba(255, 209, 102, 0.35)' : 'rgba(124, 229, 247, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
 
       ctx.fillStyle = node.shorted ? '#ffb4a8' : isPos ? '#ffd166' : '#85ebff';
       ctx.font = '800 22px Consolas, monospace';
@@ -2503,6 +2685,12 @@
         jawGrad.addColorStop(0.5, '#9e4747');
         jawGrad.addColorStop(1, '#331d29');
 
+        // Vertical bronze guide pistons guiding upper and lower clamp jaws
+        ctx.fillStyle = 'rgba(166, 114, 68, 0.55)';
+        for (const px of [x + 12, x + d.w - 16]) {
+          ctx.fillRect(px, y - 20 - jawSpread, 4, (20 + jawSpread) * 2);
+        }
+
         ctx.fillStyle = jawGrad;
         ctx.strokeStyle = '#ff9270';
         ctx.lineWidth = 1.6;
@@ -2515,8 +2703,19 @@
         ctx.fill();
         ctx.stroke();
 
+        // Acoustic felt damping pads lining the inner clamping faces
+        ctx.fillStyle = '#1b1116';
+        ctx.fillRect(x + 6, y - 8 - jawSpread, d.w - 12, 3);
+        ctx.fillRect(x + 6, y + 5 + jawSpread, d.w - 12, 3);
+
+        // Mechanical indicator light centered on upper jaw
+        ctx.fillStyle = d.state === 'CLAMPED' ? '#ff5947' : '#ffaa52';
+        ctx.beginPath();
+        ctx.arc(d.x, y - 14 - jawSpread, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
         if (d.state === 'CLAMPED') {
-          ctx.fillStyle = 'rgba(255, 92, 92, 0.24)';
+          ctx.fillStyle = 'rgba(255, 92, 92, 0.28)';
           ctx.fillRect(x, y - 10, d.w, 20);
         }
       }
@@ -2567,17 +2766,38 @@
       ctx.fillRect(doorX - 34, doorY - 34, doorW + 68, doorH + 68);
     }
 
-    // Door frame housing with bronze bevel trim
+    // Door frame drop shadow & housing with bronze bevel trim
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+    roundRect(ctx, doorX + 5, doorY + 6, doorW, doorH, 12);
+    ctx.fill();
+
     const frameGrad = ctx.createLinearGradient(doorX, doorY, doorX + doorW, doorY + doorH);
-    frameGrad.addColorStop(0, '#5a3820');
-    frameGrad.addColorStop(0.5, '#331f14');
+    frameGrad.addColorStop(0, '#6a4226');
+    frameGrad.addColorStop(0.5, '#3b2417');
     frameGrad.addColorStop(1, '#1e120c');
     ctx.fillStyle = frameGrad;
-    ctx.strokeStyle = chargeRatio >= 1 ? '#ffe484' : 'rgba(218, 150, 82, 0.65)';
+    ctx.strokeStyle = chargeRatio >= 1 ? '#ffe484' : 'rgba(224, 158, 88, 0.72)';
     ctx.lineWidth = 2;
     roundRect(ctx, doorX, doorY, doorW, doorH, 12);
     ctx.fill();
     ctx.stroke();
+
+    // Domed bronze corner & side rivets on vault frame
+    for (const [rx, ry] of [
+      [doorX + 10, doorY + 12],
+      [doorX + doorW - 10, doorY + 12],
+      [doorX + 10, doorY + doorH - 12],
+      [doorX + doorW - 10, doorY + doorH - 12]
+    ]) {
+      ctx.fillStyle = '#d99a56';
+      ctx.beginPath();
+      ctx.arc(rx, ry, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff0c4';
+      ctx.beginPath();
+      ctx.arc(rx - 0.7, ry - 0.7, 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Interior golden chamber light revealed as door opens
     const innerX = doorX + 18;

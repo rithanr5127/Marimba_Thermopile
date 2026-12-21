@@ -415,6 +415,8 @@
     doorOpenProgress: 0,
     stability: 100,
     emberRemaining: 100,
+    sessionEnded: false,
+    lastStabilityPenaltyCause: '',
     pausedByInstructions: false,
 
     // Entities
@@ -603,6 +605,8 @@
     sim.doorOpenProgress = 0;
     sim.stability = 100;
     sim.emberRemaining = 100;
+    sim.sessionEnded = false;
+    sim.lastStabilityPenaltyCause = '';
     sim.pausedByInstructions = false;
     sim.draggingNodeId = null;
     sim.activePointerId = null;
@@ -840,14 +844,23 @@
   }
 
   function finishLevel(won, reasonText) {
+    if (sim.sessionEnded || sim.state === STATES.WIN || sim.state === STATES.LOSE) {
+      return;
+    }
+    sim.sessionEnded = true;
+    sim.stability = Math.max(0, Math.min(100, Number.isFinite(sim.stability) ? sim.stability : 0));
+
     setGameState(won ? STATES.WIN : STATES.LOSE);
 
     const mins = Math.floor(sim.elapsedPlayTime / 60);
     const secs = Math.floor(sim.elapsedPlayTime % 60);
     const formattedTime = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
+    const finalStabilityPct = Math.max(0, Math.min(100, sim.stability));
+    const finalStabilityRounded = finalStabilityPct > 0 && finalStabilityPct < 1 ? 1 : Math.round(finalStabilityPct);
+
     if (dom.statEnergy) dom.statEnergy.textContent = `${Math.round(sim.doorEnergy)} / ${sim.level.energyTarget} TH`;
-    if (dom.statStability) dom.statStability.textContent = `${Math.max(0, Math.round(sim.stability))}%`;
+    if (dom.statStability) dom.statStability.textContent = `${finalStabilityRounded}%`;
     if (dom.statTime) dom.statTime.textContent = formattedTime;
 
     const lvlNum = Number(sim.level.code);
@@ -884,11 +897,12 @@
     const target = Math.max(1, sim.level.energyTarget);
     const energyClamped = Math.max(0, Math.min(target, sim.doorEnergy));
     const energyPct = (energyClamped / target) * 100;
-    const stabilityPct = Math.max(0, Math.min(100, sim.stability));
+    const stabilityRaw = Number.isFinite(sim.stability) ? sim.stability : 0;
+    const stabilityPct = Math.max(0, Math.min(100, stabilityRaw));
     const emberPct = Math.max(0, Math.min(100, sim.emberRemaining));
 
     const energyRounded = Math.round(energyClamped);
-    const stabilityRounded = Math.round(stabilityPct);
+    const stabilityRounded = stabilityPct > 0 && stabilityPct < 1 ? 1 : Math.round(stabilityPct);
     const emberRounded = emberPct > 0 && emberPct < 1 ? 1 : Math.round(emberPct);
 
     const shortedLabels = [];
@@ -1461,14 +1475,30 @@
       sim.doorOpenProgress = Math.max(sim.doorOpenProgress, ((chargeRatio - 0.75) / 0.25) * 0.14);
     }
 
-    if (anyRailShorted) {
-      sim.stability = Math.max(0, sim.stability - cfg.stabilityDecayPerShort * shortedRailCount * dt);
-      audio.playShortWarning();
-    } else if (dampenerHits > 0) {
-      const dampenerDrain = Math.min(24, 10 * dampenerHits);
-      sim.stability = Math.max(0, sim.stability - dampenerDrain * dt);
+    const baseStability = Math.max(0, Math.min(100, Number.isFinite(sim.stability) ? sim.stability : 0));
+    const shortDrain = anyRailShorted ? Math.max(0, cfg.stabilityDecayPerShort * shortedRailCount) : 0;
+    const dampenerDrain = dampenerHits > 0 ? Math.min(24, 10 * dampenerHits) : 0;
+
+    if (shortDrain > 0 || dampenerDrain > 0) {
+      const combinedDrain = shortDrain > 0
+        ? Math.min(32, shortDrain + Math.min(6, dampenerDrain * 0.4))
+        : Math.min(24, dampenerDrain);
+      sim.stability = Math.max(0, Math.min(100, baseStability - combinedDrain * dt));
+      if (shortDrain > 0 && dampenerDrain > 0) {
+        sim.lastStabilityPenaltyCause = 'both';
+      } else if (shortDrain > 0) {
+        sim.lastStabilityPenaltyCause = 'short';
+      } else {
+        sim.lastStabilityPenaltyCause = 'dampener';
+      }
+      if (anyRailShorted) {
+        audio.playShortWarning();
+      }
     } else {
-      sim.stability = Math.min(100, sim.stability + cfg.stabilityRecovery * dt);
+      sim.stability = Math.max(0, Math.min(100, baseStability + cfg.stabilityRecovery * dt));
+      if (sim.stability >= 100) {
+        sim.lastStabilityPenaltyCause = '';
+      }
     }
 
     // 7. Win / Lose Evaluation
@@ -1484,13 +1514,16 @@
     if (sim.stability <= 0) {
       sim.stability = 0;
       updateHUD();
-      const shortCause = sim.rails.some((r) => r.shorted);
-      finishLevel(
-        false,
-        shortCause
-          ? 'System stability collapsed from a charge-contact short. Never let identical charges (+/+ or −/−) share the same rail!'
-          : 'System stability collapsed under repeated acoustic dampener clamps. Reposition nodes before the off-beat strike!'
-      );
+      const faultCause = (anyRailShorted && dampenerHits > 0)
+        ? 'both'
+        : (anyRailShorted ? 'short' : (dampenerHits > 0 ? 'dampener' : sim.lastStabilityPenaltyCause));
+      let defeatReason = 'System stability collapsed under repeated acoustic dampener clamps. Reposition nodes before the off-beat strike!';
+      if (faultCause === 'both') {
+        defeatReason = 'System stability collapsed from a simultaneous charge-contact short and acoustic dampener clamp. Separate identical charges and reposition before the off-beat strike!';
+      } else if (faultCause === 'short') {
+        defeatReason = 'System stability collapsed from a charge-contact short. Never let identical charges (+/+ or −/−) share the same rail!';
+      }
+      finishLevel(false, defeatReason);
       return;
     }
 

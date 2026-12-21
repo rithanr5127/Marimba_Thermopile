@@ -147,7 +147,17 @@
     levelCards: Array.from(document.querySelectorAll('.level-card'))
   };
 
-  const ctx = dom.canvas.getContext('2d');
+  const ctx = dom.canvas ? dom.canvas.getContext('2d') : null;
+
+  function onClick(el, handler) {
+    if (el) el.addEventListener('click', handler);
+  }
+
+  function blurIfPointerActivated(event, el) {
+    if (el && event && event.detail > 0 && typeof el.blur === 'function') {
+      el.blur();
+    }
+  }
 
   // --------------------------------------------------------------------------
   // Web Audio Synthesizer (Marimba Chimes, Energy Pulses, Dampener Ticks)
@@ -162,14 +172,18 @@
 
     unlock() {
       if (!this.enabled) return;
-      if (!this.ctx) {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          this.ctx = new AudioCtx();
+      try {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+          }
         }
-      }
-      if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      } catch (_) {
+        this.ctx = null;
       }
     }
 
@@ -351,6 +365,7 @@
       if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
       [0, 1, 2, 4].forEach((idx, i) => {
         setTimeout(() => {
+          if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
           const now = this.ctx.currentTime;
           const osc = this.ctx.createOscillator();
           const gain = this.ctx.createGain();
@@ -390,9 +405,12 @@
     nodes: [],
     hearths: [],
     rails: [],
+    colPositions: [],
     dampeners: [],
     dampenerClock: 0,
     dampenerBeatPhase: 0,
+    dampenerCycleNorm: 0,
+    lastHudKey: '',
 
     // Particles
     embers: [],
@@ -428,9 +446,30 @@
   }
 
   function getColX(colIndex, colCount) {
+    if (colCount <= 1) return (STAGE.left + STAGE.right) * 0.5;
+    if (sim.colPositions.length === colCount && Number.isInteger(colIndex) && colIndex >= 0 && colIndex < colCount) {
+      return sim.colPositions[colIndex];
+    }
     const pad = 54;
     const usable = STAGE.right - STAGE.left - pad * 2;
     return STAGE.left + pad + (usable * colIndex) / (colCount - 1);
+  }
+
+  function getNodeById(nodeId) {
+    if (nodeId === null || nodeId === undefined) return null;
+    if (sim.nodes[nodeId] && sim.nodes[nodeId].id === nodeId) return sim.nodes[nodeId];
+    return sim.nodes.find((n) => n.id === nodeId) || null;
+  }
+
+  function releaseDraggedNode() {
+    if (sim.draggingNodeId === null) return;
+    const node = getNodeById(sim.draggingNodeId);
+    sim.draggingNodeId = null;
+    if (dom.canvas) dom.canvas.style.cursor = 'default';
+    if (node) {
+      const slot = snapToGrid(node.x, node.y, sim.level.railCount, sim.level.colCount);
+      moveNodeTo(node, slot.rail, slot.col, true);
+    }
   }
 
   function snapToGrid(wx, wy, railCount, colCount) {
@@ -460,12 +499,14 @@
   }
 
   function screenToWorld(clientX, clientY) {
+    if (!dom.canvas) return { x: 0, y: 0 };
     const rect = dom.canvas.getBoundingClientRect();
+    const scale = sim.view.scale > 0 ? sim.view.scale : 1;
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
     return {
-      x: (sx - sim.view.offsetX) / sim.view.scale,
-      y: (sy - sim.view.offsetY) / sim.view.scale
+      x: (sx - sim.view.offsetX) / scale,
+      y: (sy - sim.view.offsetY) / scale
     };
   }
 
@@ -499,7 +540,8 @@
   }
 
   function loadLevel(levelIdx) {
-    const cfg = LEVELS[levelIdx] || LEVELS[0];
+    const safeIdx = Number.isInteger(levelIdx) && levelIdx >= 0 && levelIdx < LEVELS.length ? levelIdx : 0;
+    const cfg = LEVELS[safeIdx];
     sim.selectedLevelIndex = cfg.id;
     sim.level = cfg;
     sim.elapsedPlayTime = 0;
@@ -508,6 +550,7 @@
     sim.doorOpenProgress = 0;
     sim.stability = 100;
     sim.emberRemaining = 100;
+    sim.pausedByInstructions = false;
     sim.draggingNodeId = null;
     sim.hoveredNodeId = null;
     sim.selectedNodeId = 0;
@@ -515,6 +558,17 @@
     sim.sparks = [];
     sim.dampenerClock = 0;
     sim.dampenerBeatPhase = 0;
+    sim.dampenerCycleNorm = 0;
+    sim.lastHudKey = '';
+
+    // Precompute column X positions once per level load
+    sim.colPositions = [];
+    const pad = 54;
+    const usable = STAGE.right - STAGE.left - pad * 2;
+    const denom = Math.max(1, cfg.colCount - 1);
+    for (let c = 0; c < cfg.colCount; c++) {
+      sim.colPositions.push(cfg.colCount <= 1 ? (STAGE.left + STAGE.right) * 0.5 : STAGE.left + pad + (usable * c) / denom);
+    }
 
     // Initialize rails
     sim.rails = [];
@@ -537,7 +591,7 @@
       currentCol: h.col,
       x: getColX(h.col, cfg.colCount),
       widthCols: h.width,
-      widthPx: (h.width / (cfg.colCount - 1)) * (STAGE.right - STAGE.left - 108),
+      widthPx: (h.width / denom) * usable,
       driftAmp: h.driftAmp,
       driftSpeed: h.driftSpeed,
       phase: h.phase,
@@ -587,9 +641,9 @@
     }
 
     // Sync HUD labels & build Node Status Strip
-    dom.levelNum.textContent = cfg.code;
-    dom.levelName.textContent = cfg.name;
-    dom.levelObjective.textContent = cfg.objective;
+    if (dom.levelNum) dom.levelNum.textContent = cfg.code;
+    if (dom.levelName) dom.levelName.textContent = cfg.name;
+    if (dom.levelObjective) dom.levelObjective.textContent = cfg.objective;
     buildNodeStatusStrip();
     updateHUD();
   }
@@ -601,8 +655,10 @@
       btn.type = 'button';
       btn.className = 'node-chip';
       btn.dataset.nodeId = String(node.id);
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
         sim.selectedNodeId = node.id;
+        blurIfPointerActivated(e, btn);
+        sim.lastHudKey = '';
         updateHUD();
       });
 
@@ -662,16 +718,30 @@
   // State Transitions & UI Management
   // --------------------------------------------------------------------------
   function setGameState(nextState) {
+    if (nextState !== STATES.PLAYING) {
+      releaseDraggedNode();
+    }
+    if (nextState === STATES.MENU) {
+      sim.pausedByInstructions = false;
+    }
+
     sim.state = nextState;
 
-    dom.mainMenu.classList.toggle('hidden', nextState !== STATES.MENU);
-    dom.hud.classList.toggle('hidden', nextState === STATES.MENU);
-    dom.nodeStrip.classList.toggle('hidden', nextState !== STATES.PLAYING);
-    dom.hudFooter.classList.toggle('hidden', nextState !== STATES.PLAYING);
-    dom.pauseOverlay.classList.toggle('hidden', nextState !== STATES.PAUSED);
+    if (dom.container) {
+      dom.container.className = `state-${nextState.toLowerCase()}`;
+    }
+    if (dom.mainMenu) dom.mainMenu.classList.toggle('hidden', nextState !== STATES.MENU);
+    if (dom.hud) dom.hud.classList.toggle('hidden', nextState === STATES.MENU);
+    if (dom.nodeStrip) dom.nodeStrip.classList.toggle('hidden', nextState !== STATES.PLAYING);
+    if (dom.hudFooter) dom.hudFooter.classList.toggle('hidden', nextState !== STATES.PLAYING);
+    if (dom.pauseOverlay) dom.pauseOverlay.classList.toggle('hidden', nextState !== STATES.PAUSED || sim.pausedByInstructions);
+
+    if (dom.btnPause) {
+      dom.btnPause.textContent = nextState === STATES.PAUSED ? 'Resume' : 'Pause';
+    }
 
     const isEnded = nextState === STATES.WIN || nextState === STATES.LOSE;
-    dom.completionOverlay.classList.toggle('hidden', !isEnded);
+    if (dom.completionOverlay) dom.completionOverlay.classList.toggle('hidden', !isEnded);
   }
 
   function startSelectedLevel(levelIdx = sim.selectedLevelIndex) {
@@ -684,15 +754,15 @@
   function openInstructions(fromGameplay) {
     if (fromGameplay && sim.state === STATES.PLAYING) {
       sim.pausedByInstructions = true;
-      sim.state = STATES.PAUSED;
+      setGameState(STATES.PAUSED);
     } else {
       sim.pausedByInstructions = false;
     }
-    dom.instructionsPanel.classList.remove('hidden');
+    if (dom.instructionsPanel) dom.instructionsPanel.classList.remove('hidden');
   }
 
   function closeInstructions() {
-    dom.instructionsPanel.classList.add('hidden');
+    if (dom.instructionsPanel) dom.instructionsPanel.classList.add('hidden');
     if (sim.pausedByInstructions) {
       sim.pausedByInstructions = false;
       setGameState(STATES.PLAYING);
@@ -706,12 +776,12 @@
     const secs = Math.floor(sim.elapsedPlayTime % 60);
     const formattedTime = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
-    dom.statEnergy.textContent = `${Math.round(sim.doorEnergy)} / ${sim.level.energyTarget} TH`;
-    dom.statStability.textContent = `${Math.max(0, Math.round(sim.stability))}%`;
-    dom.statTime.textContent = formattedTime;
+    if (dom.statEnergy) dom.statEnergy.textContent = `${Math.round(sim.doorEnergy)} / ${sim.level.energyTarget} TH`;
+    if (dom.statStability) dom.statStability.textContent = `${Math.max(0, Math.round(sim.stability))}%`;
+    if (dom.statTime) dom.statTime.textContent = formattedTime;
 
     const lvlNum = Number(sim.level.code);
-    dom.btnCompletionRestart.textContent = `REPLAY LEVEL ${lvlNum}`;
+    if (dom.btnCompletionRestart) dom.btnCompletionRestart.textContent = `REPLAY LEVEL ${lvlNum}`;
 
     if (dom.completionCard) {
       dom.completionCard.classList.toggle('victory-theme', won);
@@ -719,47 +789,72 @@
     }
 
     if (won) {
-      dom.completionEyebrow.textContent = `LEVEL ${sim.level.code} COMPLETE`;
-      dom.completionTitle.textContent = `Level ${lvlNum} Completed`;
-      dom.completionMessage.textContent =
-        lvlNum === 1
-          ? 'Heat gradients mastered across the two-node thermopile! The Auxiliary Door is fully powered and unsealed.'
-          : `Thermal equilibrium achieved in ${sim.level.name}. The bronze vault door has unsealed.`;
+      if (dom.completionEyebrow) dom.completionEyebrow.textContent = `LEVEL ${sim.level.code} COMPLETE`;
+      if (dom.completionTitle) dom.completionTitle.textContent = `Level ${lvlNum} Completed`;
+      if (dom.completionMessage) {
+        dom.completionMessage.textContent =
+          lvlNum === 1
+            ? 'Heat gradients mastered across the two-node thermopile! The Auxiliary Door is fully powered and unsealed.'
+            : `Thermal equilibrium achieved in ${sim.level.name}. The bronze vault door has unsealed.`;
+      }
       const hasNext = sim.selectedLevelIndex < LEVELS.length - 1;
-      dom.btnNextLevel.classList.toggle('hidden', !hasNext);
+      if (dom.btnNextLevel) dom.btnNextLevel.classList.toggle('hidden', !hasNext);
       audio.playDoorUnlock();
       audio.playVictoryChord();
     } else {
-      dom.completionEyebrow.textContent = `LEVEL ${sim.level.code} FAILURE`;
-      dom.completionTitle.textContent = 'Thermopile Collapse';
-      dom.completionMessage.textContent = reasonText;
-      dom.btnNextLevel.classList.add('hidden');
+      if (dom.completionEyebrow) dom.completionEyebrow.textContent = `LEVEL ${sim.level.code} FAILURE`;
+      if (dom.completionTitle) dom.completionTitle.textContent = 'Thermopile Collapse';
+      if (dom.completionMessage) dom.completionMessage.textContent = reasonText;
+      if (dom.btnNextLevel) dom.btnNextLevel.classList.add('hidden');
       audio.playDefeatTone();
     }
   }
 
   function updateHUD() {
-    const target = sim.level.energyTarget;
+    const target = Math.max(1, sim.level.energyTarget);
     const energyClamped = Math.max(0, Math.min(target, sim.doorEnergy));
     const energyPct = (energyClamped / target) * 100;
     const stabilityPct = Math.max(0, Math.min(100, sim.stability));
     const emberPct = Math.max(0, Math.min(100, sim.emberRemaining));
 
-    dom.energyFill.style.width = `${energyPct.toFixed(1)}%`;
-    dom.energyValue.textContent = `${Math.round(energyClamped)} / ${target} TH`;
+    const energyRounded = Math.round(energyClamped);
+    const stabilityRounded = Math.round(stabilityPct);
+    const emberRounded = Math.round(emberPct);
 
-    dom.stabilityFill.style.width = `${stabilityPct.toFixed(1)}%`;
-    dom.stabilityValue.textContent = `${Math.round(stabilityPct)}%`;
-    dom.stabilityFill.classList.toggle('warning', stabilityPct < 38);
+    const shortedLabels = [];
+    let synergyCount = 0;
+    for (let i = 0; i < sim.rails.length; i++) {
+      const r = sim.rails[i];
+      if (r.shorted) shortedLabels.push(`R${r.index + 1}`);
+      if (r.synergy) synergyCount++;
+    }
+    const anyShort = shortedLabels.length > 0;
 
-    dom.emberFill.style.width = `${emberPct.toFixed(1)}%`;
-    dom.emberValue.textContent = `${Math.round(emberPct)}%`;
+    let anyDampened = false;
+    let harvestingCount = 0;
+    let chipKey = '';
+    for (let i = 0; i < sim.nodes.length; i++) {
+      const n = sim.nodes[i];
+      if (n.dampened) anyDampened = true;
+      if (n.harvestRate > 0) harvestingCount++;
+      chipKey += `${n.id}:${n.polarity}:${n.rail}:${n.col}:${n.energy.toFixed(0)}:${n.shorted ? 1 : 0}:${n.dampened ? 1 : 0}|`;
+    }
 
-    const shortedRails = sim.rails.filter((r) => r.shorted);
-    const anyShort = shortedRails.length > 0;
-    const anyDampened = sim.nodes.some((n) => n.dampened);
-    const synergyCount = sim.rails.filter((r) => r.synergy).length;
-    const harvestingCount = sim.nodes.filter((n) => n.harvestRate > 0).length;
+    const hudKey = `${energyPct.toFixed(1)}|${stabilityPct.toFixed(1)}|${emberPct.toFixed(1)}|${sim.selectedNodeId}|${anyShort ? shortedLabels.join(',') : ''}|${anyDampened}|${synergyCount}|${harvestingCount}|${chipKey}`;
+    if (hudKey === sim.lastHudKey) return;
+    sim.lastHudKey = hudKey;
+
+    if (dom.energyFill) dom.energyFill.style.width = `${energyPct.toFixed(1)}%`;
+    if (dom.energyValue) dom.energyValue.textContent = `${energyRounded} / ${target} TH`;
+
+    if (dom.stabilityFill) {
+      dom.stabilityFill.style.width = `${stabilityPct.toFixed(1)}%`;
+      dom.stabilityFill.classList.toggle('warning', stabilityPct < 38);
+    }
+    if (dom.stabilityValue) dom.stabilityValue.textContent = `${stabilityRounded}%`;
+
+    if (dom.emberFill) dom.emberFill.style.width = `${emberPct.toFixed(1)}%`;
+    if (dom.emberValue) dom.emberValue.textContent = `${emberRounded}%`;
 
     if (dom.networkStatus) {
       dom.networkStatus.className = 'network-badge';
@@ -793,18 +888,19 @@
       node._chipMeta.textContent = `R${node.rail + 1}·P${node.col + 1} ${node.energy.toFixed(0)}TH`;
     }
 
-    if (anyShort) {
-      const railLabels = shortedRails.map((r) => `R${r.index + 1}`).join(', ');
-      dom.alertBanner.textContent =
-        sim.level.railCount === 1
-          ? 'CHARGE-CONTACT SHORT — PRESS SPACE OR FLIP CHARGE SO NODES ARE (+) AND (−)'
-          : `CHARGE-CONTACT SHORT ON ${railLabels} — SEPARATE IDENTICAL CHARGES`;
-      dom.alertBanner.classList.remove('hidden');
-    } else if (anyDampened) {
-      dom.alertBanner.textContent = 'ACOUSTIC DAMPENER CLAMP — REPOSITION NODE IMMEDIATELY';
-      dom.alertBanner.classList.remove('hidden');
-    } else {
-      dom.alertBanner.classList.add('hidden');
+    if (dom.alertBanner) {
+      if (anyShort) {
+        dom.alertBanner.textContent =
+          sim.level.railCount === 1
+            ? 'CHARGE-CONTACT SHORT — PRESS SPACE OR FLIP CHARGE SO NODES ARE (+) AND (−)'
+            : `CHARGE-CONTACT SHORT ON ${shortedLabels.join(', ')} — SEPARATE IDENTICAL CHARGES`;
+        dom.alertBanner.classList.remove('hidden');
+      } else if (anyDampened) {
+        dom.alertBanner.textContent = 'ACOUSTIC DAMPENER CLAMP — REPOSITION NODE IMMEDIATELY';
+        dom.alertBanner.classList.remove('hidden');
+      } else {
+        dom.alertBanner.classList.add('hidden');
+      }
     }
   }
 
@@ -912,7 +1008,7 @@
 
   function flipSelectedNodePolarity() {
     if (sim.state !== STATES.PLAYING) return;
-    const node = sim.nodes[sim.selectedNodeId];
+    const node = getNodeById(sim.selectedNodeId);
     if (!node) return;
     node.polarity = node.polarity === 1 ? -1 : 1;
     audio.playPolarityFlip();
@@ -978,11 +1074,12 @@
       if (h.availableHeat > 0) {
         h.availableHeat = Math.max(0, h.availableHeat - cfg.ambientCoolRate * dt);
       }
-      const heatRatio = h.availableHeat / h.maxHeat;
+      const maxHeat = Math.max(1, h.maxHeat);
+      const heatRatio = h.availableHeat / maxHeat;
       h.intensity = heatRatio > 0 ? (0.25 + 0.75 * heatRatio) * (0.9 + 0.1 * Math.sin(sim.time * 2.5 + h.phase)) : 0;
 
       totalHeat += h.availableHeat;
-      totalMaxHeat += h.maxHeat;
+      totalMaxHeat += maxHeat;
     }
 
     sim.emberRemaining = totalMaxHeat > 0 ? (totalHeat / totalMaxHeat) * 100 : 0;
@@ -992,7 +1089,7 @@
     }
 
     // 2. Update Off-Beat Acoustic Dampeners (Level 2 only)
-    if (cfg.hasDampeners) {
+    if (cfg.hasDampeners && cfg.dampenerBpm > 0) {
       const beatDuration = 60 / cfg.dampenerBpm;
       const cycleDuration = beatDuration * 4;
       sim.dampenerClock += dt;
@@ -1001,6 +1098,7 @@
         createNextDampenerWave();
       }
       const norm = sim.dampenerClock / cycleDuration;
+      sim.dampenerCycleNorm = norm;
       sim.dampenerBeatPhase = (sim.dampenerClock % beatDuration) / beatDuration;
 
       for (const d of sim.dampeners) {
@@ -1062,32 +1160,44 @@
       node.tempState = getTemperatureLabel(node.temperature);
     }
 
-    // 4. Evaluate Rail Polarity Rules & Heat Gradients
-    let anyRailShorted = false;
+    // 4. Evaluate Rail Polarity Rules & Heat Gradients (single pass per rail)
+    let shortedRailCount = 0;
 
     for (const rail of sim.rails) {
       rail.resonanceFlash = Math.max(0, rail.resonanceFlash - dt * 2.4);
 
-      const railNodes = sim.nodes.filter((n) => n.rail === rail.index && sim.draggingNodeId !== n.id);
-      const posCount = railNodes.filter((n) => n.polarity === 1).length;
-      const negCount = railNodes.filter((n) => n.polarity === -1).length;
+      let posCount = 0;
+      let negCount = 0;
+      let firstNode = null;
+      let secondNode = null;
+
+      for (let i = 0; i < sim.nodes.length; i++) {
+        const n = sim.nodes[i];
+        if (n.rail !== rail.index || sim.draggingNodeId === n.id) continue;
+        if (n.polarity === 1) posCount++;
+        else negCount++;
+        if (!firstNode) firstNode = n;
+        else if (!secondNode) secondNode = n;
+      }
 
       // Charge-contact restriction: two identically charged nodes on the same rail
       rail.shorted = posCount >= 2 || negCount >= 2;
       rail.synergy = !rail.shorted && posCount === 1 && negCount === 1;
 
-      if (rail.synergy) {
-        rail.deltaT = Math.abs(railNodes[0].temperature - railNodes[1].temperature);
-      } else if (!rail.shorted && railNodes.length === 1) {
-        rail.deltaT = Math.max(0, railNodes[0].temperature - AMBIENT_TEMP_C);
+      if (rail.synergy && firstNode && secondNode) {
+        rail.deltaT = Math.abs(firstNode.temperature - secondNode.temperature);
+      } else if (!rail.shorted && posCount + negCount === 1 && firstNode) {
+        rail.deltaT = Math.max(0, firstNode.temperature - AMBIENT_TEMP_C);
       } else {
         rail.deltaT = 0;
       }
 
       if (rail.shorted) {
-        anyRailShorted = true;
+        shortedRailCount++;
         rail.harmonicAmp = Math.min(1, rail.harmonicAmp + dt * 6);
-        for (const n of railNodes) {
+        for (let i = 0; i < sim.nodes.length; i++) {
+          const n = sim.nodes[i];
+          if (n.rail !== rail.index || sim.draggingNodeId === n.id) continue;
           if ((n.polarity === 1 && posCount >= 2) || (n.polarity === -1 && negCount >= 2)) {
             n.shorted = true;
             if (Math.random() < 0.28) {
@@ -1099,6 +1209,8 @@
         rail.harmonicAmp = Math.max(0, rail.harmonicAmp - dt * 4);
       }
     }
+
+    const anyRailShorted = shortedRailCount > 0;
 
     // 5. Thermal Energy Harvesting (limited by ember's remaining availableHeat)
     let totalHarvestedThisFrame = 0;
@@ -1150,19 +1262,19 @@
     }
 
     // 6. Deliver Harvested Thermal Energy to Auxiliary Door & Update Stability
+    const energyTarget = Math.max(1, cfg.energyTarget);
     if (totalHarvestedThisFrame > 0) {
-      sim.doorEnergy = Math.min(cfg.energyTarget, sim.doorEnergy + totalHarvestedThisFrame);
+      sim.doorEnergy = Math.min(energyTarget, sim.doorEnergy + totalHarvestedThisFrame);
     }
 
     // Door preview aperture starts subtly unlatching above 75% charge
-    const chargeRatio = sim.doorEnergy / cfg.energyTarget;
+    const chargeRatio = sim.doorEnergy / energyTarget;
     if (chargeRatio > 0.75) {
       sim.doorOpenProgress = Math.max(sim.doorOpenProgress, ((chargeRatio - 0.75) / 0.25) * 0.14);
     }
 
     if (anyRailShorted) {
-      const shortedRails = sim.rails.filter((r) => r.shorted).length;
-      sim.stability = Math.max(0, sim.stability - cfg.stabilityDecayPerShort * shortedRails * dt);
+      sim.stability = Math.max(0, sim.stability - cfg.stabilityDecayPerShort * shortedRailCount * dt);
       audio.playShortWarning();
     } else if (dampenerHits > 0) {
       sim.stability = Math.max(0, sim.stability - 12 * dampenerHits * dt);
@@ -1243,14 +1355,17 @@
   // Canvas Rendering Pipeline
   // --------------------------------------------------------------------------
   function resizeCanvas() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cssW = dom.container.clientWidth || window.innerWidth;
-    const cssH = dom.container.clientHeight || window.innerHeight;
+    if (!dom.canvas) return;
+    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+    const rawW = (dom.container && dom.container.clientWidth) || window.innerWidth || WORLD_W;
+    const rawH = (dom.container && dom.container.clientHeight) || window.innerHeight || WORLD_H;
+    const cssW = Math.max(1, rawW);
+    const cssH = Math.max(1, rawH);
 
     dom.canvas.width = Math.round(cssW * dpr);
     dom.canvas.height = Math.round(cssH * dpr);
 
-    const scale = Math.min(cssW / WORLD_W, cssH / WORLD_H);
+    const scale = Math.max(0.01, Math.min(cssW / WORLD_W, cssH / WORLD_H));
     const offsetX = (cssW - WORLD_W * scale) * 0.5;
     const offsetY = (cssH - WORLD_H * scale) * 0.5;
 
@@ -1258,7 +1373,9 @@
   }
 
   function render() {
+    if (!ctx) return;
     const { cssW, cssH, dpr, scale, offsetX, offsetY } = sim.view;
+    if (!(cssW > 0 && cssH > 0 && dpr > 0 && scale > 0)) return;
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1411,7 +1528,7 @@
 
     for (const h of sim.hearths) {
       const intensity = sim.state === STATES.MENU ? 0.72 : h.intensity;
-      const heatRatio = sim.state === STATES.MENU ? 1 : h.availableHeat / h.maxHeat;
+      const heatRatio = sim.state === STATES.MENU ? 1 : (h.maxHeat > 0 ? h.availableHeat / h.maxHeat : 0);
 
       if (intensity > 0.02) {
         const plumeGrad = ctx.createLinearGradient(h.x, STAGE.hearthY, h.x, plumeTop);
@@ -1483,6 +1600,13 @@
   function renderMarimbaResonatorPipes() {
     const colCount = sim.level.colCount;
     const pipeTop = sim.level.railCount === 1 ? getRailY(0, 1) + 64 : STAGE.bottom + 24;
+    const activeCols = new Array(colCount).fill(false);
+    for (let i = 0; i < sim.nodes.length; i++) {
+      const n = sim.nodes[i];
+      if (n.inPlume && !n.shorted && n.harvestRate > 0 && n.col >= 0 && n.col < colCount) {
+        activeCols[n.col] = true;
+      }
+    }
     ctx.save();
 
     for (let c = 0; c < colCount; c++) {
@@ -1491,7 +1615,7 @@
       const pipeLen = Math.min(maxLen, 118 - c * 7);
       const pipeW = 24;
 
-      const harvestingHere = sim.nodes.some((n) => n.col === c && n.inPlume && !n.shorted && n.harvestRate > 0);
+      const harvestingHere = activeCols[c];
 
       const pipeGrad = ctx.createLinearGradient(cx - pipeW * 0.5, 0, cx + pipeW * 0.5, 0);
       pipeGrad.addColorStop(0, '#3a2214');
@@ -1575,10 +1699,18 @@
 
       // Heat-gradient thermal bridge between opposite-charge nodes
       if (rail.synergy) {
-        const pair = sim.nodes.filter((n) => n.rail === rail.index && sim.draggingNodeId !== n.id);
-        if (pair.length === 2) {
-          const x1 = Math.min(pair[0].x, pair[1].x);
-          const x2 = Math.max(pair[0].x, pair[1].x);
+        let x1 = Infinity;
+        let x2 = -Infinity;
+        let count = 0;
+        for (let i = 0; i < sim.nodes.length; i++) {
+          const n = sim.nodes[i];
+          if (n.rail === rail.index && sim.draggingNodeId !== n.id) {
+            if (n.x < x1) x1 = n.x;
+            if (n.x > x2) x2 = n.x;
+            count++;
+          }
+        }
+        if (count === 2) {
           const gradIntensity = Math.min(1, rail.deltaT / 150);
           ctx.strokeStyle = `rgba(255, 225, 125, ${0.35 + 0.55 * gradIntensity})`;
           ctx.lineWidth = 2 + gradIntensity * 1.5;
@@ -1602,10 +1734,18 @@
 
       // Short-circuit lightning arc between identical nodes
       if (rail.shorted) {
-        const pair = sim.nodes.filter((n) => n.rail === rail.index && n.shorted);
-        if (pair.length >= 2) {
-          const x1 = Math.min(pair[0].x, pair[1].x);
-          const x2 = Math.max(pair[0].x, pair[1].x);
+        let x1 = Infinity;
+        let x2 = -Infinity;
+        let count = 0;
+        for (let i = 0; i < sim.nodes.length; i++) {
+          const n = sim.nodes[i];
+          if (n.rail === rail.index && n.shorted) {
+            if (n.x < x1) x1 = n.x;
+            if (n.x > x2) x2 = n.x;
+            count++;
+          }
+        }
+        if (count >= 2) {
           ctx.strokeStyle = '#ff6b57';
           ctx.lineWidth = 2.4;
           ctx.beginPath();
@@ -1849,9 +1989,7 @@
   function renderDampeners() {
     if (!sim.level.hasDampeners || sim.state === STATES.MENU) return;
 
-    const beatDuration = 60 / sim.level.dampenerBpm;
-    const cycleDuration = beatDuration * 4;
-    const norm = sim.dampenerClock / Math.max(0.001, cycleDuration);
+    const norm = sim.dampenerCycleNorm;
     const telegraphProgress = Math.min(1, norm / 0.48);
 
     ctx.save();
@@ -2073,9 +2211,7 @@
   function renderBeatIndicator() {
     if (!sim.level.hasDampeners || sim.state !== STATES.PLAYING) return;
 
-    const beatDuration = 60 / sim.level.dampenerBpm;
-    const cycleDuration = beatDuration * 4;
-    const norm = sim.dampenerClock / Math.max(0.001, cycleDuration);
+    const norm = sim.dampenerCycleNorm;
     const activeClamp = sim.dampeners.some((d) => d.state === 'CLAMPED');
 
     const boxX = 758;
@@ -2182,7 +2318,7 @@
 
     if (pt.x >= STAGE.left - 10 && pt.x <= STAGE.right + 10 &&
         pt.y >= STAGE.top - 40 && pt.y <= STAGE.bottom + 40) {
-      const selected = sim.nodes[sim.selectedNodeId];
+      const selected = getNodeById(sim.selectedNodeId);
       if (selected) {
         const slot = snapToGrid(pt.x, pt.y, sim.level.railCount, sim.level.colCount);
         moveNodeTo(selected, slot.rail, slot.col, true);
@@ -2192,7 +2328,7 @@
 
   function onPointerMove(e) {
     if (sim.state !== STATES.PLAYING) {
-      dom.canvas.style.cursor = 'default';
+      if (dom.canvas) dom.canvas.style.cursor = 'default';
       return;
     }
 
@@ -2200,7 +2336,7 @@
     sim.pointerWorld = pt;
 
     if (sim.draggingNodeId !== null) {
-      const node = sim.nodes[sim.draggingNodeId];
+      const node = getNodeById(sim.draggingNodeId);
       if (node) {
         node.x = Math.max(STAGE.left, Math.min(STAGE.right, pt.x + sim.dragOffset.x));
         if (sim.level.railCount === 1) {
@@ -2209,29 +2345,21 @@
           node.y = Math.max(STAGE.top - 20, Math.min(STAGE.bottom + 20, pt.y + sim.dragOffset.y));
         }
       }
-      dom.canvas.style.cursor = 'grabbing';
+      if (dom.canvas) dom.canvas.style.cursor = 'grabbing';
       return;
     }
 
     const hit = findNodeAt(pt.x, pt.y);
     sim.hoveredNodeId = hit ? hit.id : null;
-    dom.canvas.style.cursor = hit ? 'grab' : 'default';
+    if (dom.canvas) dom.canvas.style.cursor = hit ? 'grab' : 'default';
   }
 
   function onPointerUp() {
-    if (sim.draggingNodeId === null) return;
-    const node = sim.nodes[sim.draggingNodeId];
-    sim.draggingNodeId = null;
-    dom.canvas.style.cursor = 'default';
-
-    if (node) {
-      const slot = snapToGrid(node.x, node.y, sim.level.railCount, sim.level.colCount);
-      moveNodeTo(node, slot.rail, slot.col, true);
-    }
+    releaseDraggedNode();
   }
 
   function onKeyDown(e) {
-    if (!dom.instructionsPanel.classList.contains('hidden')) {
+    if (dom.instructionsPanel && !dom.instructionsPanel.classList.contains('hidden')) {
       if (e.key === 'Escape') {
         closeInstructions();
       }
@@ -2277,7 +2405,9 @@
 
     if (e.key === 'Tab') {
       e.preventDefault();
-      sim.selectedNodeId = (sim.selectedNodeId + 1) % sim.nodes.length;
+      if (sim.nodes.length > 0) {
+        sim.selectedNodeId = (sim.selectedNodeId + 1) % sim.nodes.length;
+      }
       return;
     }
 
@@ -2287,7 +2417,7 @@
       return;
     }
 
-    const node = sim.nodes[sim.selectedNodeId];
+    const node = getNodeById(sim.selectedNodeId);
     if (!node) return;
 
     switch (e.key) {
@@ -2329,88 +2459,96 @@
     window.addEventListener('resize', resizeCanvas);
     window.addEventListener('keydown', onKeyDown);
 
-    dom.canvas.addEventListener('pointerdown', onPointerDown);
+    if (dom.canvas) dom.canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('blur', onPointerUp);
 
     dom.levelCards.forEach((card) => {
-      card.addEventListener('click', () => {
+      onClick(card, () => {
         audio.unlock();
         audio.playUiClick();
         const idx = Number(card.dataset.level);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= LEVELS.length) return;
         sim.selectedLevelIndex = idx;
         dom.levelCards.forEach((c) => c.classList.toggle('selected', c === card));
         loadLevel(idx);
       });
     });
 
-    dom.btnPlay.addEventListener('click', () => {
+    onClick(dom.btnPlay, () => {
       audio.unlock();
       audio.playUiClick();
       startSelectedLevel(sim.selectedLevelIndex);
     });
-    dom.btnHowToPlay.addEventListener('click', () => {
+    onClick(dom.btnHowToPlay, () => {
       audio.unlock();
       audio.playUiClick();
       openInstructions(false);
     });
 
-    dom.btnCloseInstructions.addEventListener('click', () => {
+    onClick(dom.btnCloseInstructions, () => {
       audio.playUiClick();
       closeInstructions();
     });
-    dom.btnInstructionsStart.addEventListener('click', () => {
+    onClick(dom.btnInstructionsStart, () => {
       audio.playUiClick();
       closeInstructions();
     });
-    dom.btnHudHelp.addEventListener('click', () => {
+    onClick(dom.btnHudHelp, (e) => {
       audio.playUiClick();
+      blurIfPointerActivated(e, dom.btnHudHelp);
       openInstructions(true);
     });
 
-    dom.btnFlipPolarity.addEventListener('click', () => {
+    onClick(dom.btnFlipPolarity, (e) => {
       audio.unlock();
+      blurIfPointerActivated(e, dom.btnFlipPolarity);
       flipSelectedNodePolarity();
     });
-    dom.btnMute.addEventListener('click', () => audio.toggle());
-    if (dom.btnMenuMute) {
-      dom.btnMenuMute.addEventListener('click', () => audio.toggle());
-    }
-    dom.btnPause.addEventListener('click', () => {
+    onClick(dom.btnMute, (e) => {
+      blurIfPointerActivated(e, dom.btnMute);
+      audio.toggle();
+    });
+    onClick(dom.btnMenuMute, () => audio.toggle());
+    onClick(dom.btnPause, (e) => {
       audio.playUiClick();
+      blurIfPointerActivated(e, dom.btnPause);
       if (sim.state === STATES.PLAYING) setGameState(STATES.PAUSED);
       else if (sim.state === STATES.PAUSED) setGameState(STATES.PLAYING);
     });
-    dom.btnRestart.addEventListener('click', () => {
+    onClick(dom.btnRestart, (e) => {
       audio.playUiClick();
+      blurIfPointerActivated(e, dom.btnRestart);
       startSelectedLevel(sim.selectedLevelIndex);
     });
 
-    dom.btnResume.addEventListener('click', () => {
+    onClick(dom.btnResume, () => {
       audio.playUiClick();
       setGameState(STATES.PLAYING);
     });
-    dom.btnPauseRestart.addEventListener('click', () => {
+    onClick(dom.btnPauseRestart, () => {
       audio.playUiClick();
       startSelectedLevel(sim.selectedLevelIndex);
     });
-    dom.btnPauseMenu.addEventListener('click', () => {
+    onClick(dom.btnPauseMenu, () => {
       audio.playUiClick();
       loadLevel(sim.selectedLevelIndex);
       setGameState(STATES.MENU);
     });
 
-    dom.btnNextLevel.addEventListener('click', () => {
+    onClick(dom.btnNextLevel, () => {
       audio.playUiClick();
       const nextIdx = Math.min(LEVELS.length - 1, sim.selectedLevelIndex + 1);
       dom.levelCards.forEach((c) => c.classList.toggle('selected', Number(c.dataset.level) === nextIdx));
       startSelectedLevel(nextIdx);
     });
-    dom.btnCompletionRestart.addEventListener('click', () => {
+    onClick(dom.btnCompletionRestart, () => {
       audio.playUiClick();
       startSelectedLevel(sim.selectedLevelIndex);
     });
-    dom.btnCompletionMenu.addEventListener('click', () => {
+    onClick(dom.btnCompletionMenu, () => {
       audio.playUiClick();
       loadLevel(sim.selectedLevelIndex);
       setGameState(STATES.MENU);
@@ -2423,10 +2561,11 @@
   let lastFrameTime = 0;
 
   function mainLoop(timestamp) {
-    if (!lastFrameTime) lastFrameTime = timestamp;
-    const rawDt = (timestamp - lastFrameTime) / 1000;
-    lastFrameTime = timestamp;
-    const dt = Math.min(0.05, Math.max(0, rawDt));
+    const safeTs = Number.isFinite(timestamp) ? timestamp : 0;
+    if (!lastFrameTime) lastFrameTime = safeTs;
+    const rawDt = (safeTs - lastFrameTime) / 1000;
+    lastFrameTime = safeTs;
+    const dt = Number.isFinite(rawDt) ? Math.min(0.05, Math.max(0, rawDt)) : 0;
 
     update(dt);
     render();
@@ -2438,6 +2577,7 @@
   // Bootstrap
   // --------------------------------------------------------------------------
   function boot() {
+    if (!dom.canvas || !ctx) return;
     resizeCanvas();
     initAmbientBackdrop();
     loadLevel(0);

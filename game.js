@@ -478,6 +478,49 @@
     orbSynergy: null
   };
 
+  let prefersReducedMotion = false;
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    try {
+      const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+      prefersReducedMotion = Boolean(mql && mql.matches);
+      if (mql && typeof mql.addEventListener === 'function') {
+        mql.addEventListener('change', (ev) => {
+          prefersReducedMotion = Boolean(ev && ev.matches);
+        });
+      }
+    } catch (_) {}
+  }
+
+  const MAX_POOL_PER_TYPE = 96;
+  const particlePools = {
+    embers: [],
+    streams: [],
+    sparks: []
+  };
+
+  function getParticleLimits() {
+    if (prefersReducedMotion) {
+      return { embers: 16, streams: 28, sparks: 22 };
+    }
+    const isCompact = sim.view.cssW <= 900 || sim.view.cssH <= 540;
+    if (isCompact) {
+      return { embers: 32, streams: 48, sparks: 44 };
+    }
+    return { embers: 54, streams: 80, sparks: 72 };
+  }
+
+  function releaseToPool(pool, item) {
+    if (pool && item && pool.length < MAX_POOL_PER_TYPE) {
+      pool.push(item);
+    }
+  }
+
+  function clearAllParticles() {
+    while (sim.embers.length > 0) releaseToPool(particlePools.embers, sim.embers.pop());
+    while (sim.energyStreams.length > 0) releaseToPool(particlePools.streams, sim.energyStreams.pop());
+    while (sim.sparks.length > 0) releaseToPool(particlePools.sparks, sim.sparks.pop());
+  }
+
   // --------------------------------------------------------------------------
   // Geometry Helpers
   // --------------------------------------------------------------------------
@@ -524,7 +567,11 @@
   function selectNodeById(nodeId) {
     const node = getNodeById(nodeId);
     if (!node) return null;
+    const changed = sim.selectedNodeId !== node.id;
     sim.selectedNodeId = node.id;
+    if (changed && sim.state === STATES.PLAYING) {
+      node.selectPulse = 1.0;
+    }
     updateHUD();
     return node;
   }
@@ -621,8 +668,7 @@
     sim.activePointerId = null;
     sim.hoveredNodeId = null;
     sim.selectedNodeId = 0;
-    sim.energyStreams = [];
-    sim.sparks = [];
+    clearAllParticles();
     sim.dampenerClock = 0;
     sim.dampenerBeatPhase = 0;
     sim.dampenerCycleNorm = 0;
@@ -698,6 +744,8 @@
         shorted: false,
         dampened: false,
         pulsePhase: idx * 1.1,
+        selectPulse: 0,
+        clampFlash: 0,
         emitTimer: 0
       };
     });
@@ -708,9 +756,10 @@
       createNextDampenerWave();
     }
 
-    // Seed ember particles
-    sim.embers = [];
-    for (let i = 0; i < 48; i++) {
+    // Seed ember particles up to tier cap
+    clearAllParticles();
+    const seedCount = Math.min(getParticleLimits().embers, 38);
+    for (let i = 0; i < seedCount; i++) {
       spawnEmberParticle(true);
     }
 
@@ -934,6 +983,18 @@
       if (dom.completionTitle) dom.completionTitle.textContent = 'Thermopile Collapse';
       if (dom.completionMessage) dom.completionMessage.textContent = reasonText;
       if (dom.btnNextLevel) dom.btnNextLevel.classList.add('hidden');
+      const burstLimit = prefersReducedMotion ? 4 : 10;
+      let emitted = 0;
+      for (let i = 0; i < sim.nodes.length && emitted < burstLimit; i++) {
+        const n = sim.nodes[i];
+        if (n.shorted || n.dampened || i === 0) {
+          const count = n.shorted || n.dampened ? 3 : 2;
+          for (let k = 0; k < count && emitted < burstLimit; k++) {
+            spawnSpark(n.x, n.y, n.dampened ? '#c48cff' : '#ff6b57');
+            emitted++;
+          }
+        }
+      }
       audio.playDefeatTone();
     }
   }
@@ -1054,6 +1115,9 @@
   // Particle Spawners
   // --------------------------------------------------------------------------
   function spawnEmberParticle(randomHeight = false) {
+    const limits = getParticleLimits();
+    if (sim.embers.length >= limits.embers) return;
+
     let activeCount = 0;
     for (let i = 0; i < sim.hearths.length; i++) {
       const h = sim.hearths[i];
@@ -1082,43 +1146,55 @@
       ? STAGE.top + Math.random() * (STAGE.hearthY - STAGE.top)
       : STAGE.hearthY - 6 + Math.random() * 14;
 
-    sim.embers.push({
-      x: originX,
-      y: startY,
-      vx: (Math.random() - 0.5) * 16,
-      vy: -(38 + Math.random() * 50) * (0.45 + 0.55 * heatBoost),
-      size: 1.8 + Math.random() * 3.4,
-      life: randomHeight ? Math.random() : 1.0,
-      maxLife: 1.0,
-      wobblePhase: Math.random() * Math.PI * 2,
-      hueShift: Math.random()
-    });
+    const e = particlePools.embers.pop() || {};
+    e.x = originX;
+    e.y = startY;
+    e.vx = (Math.random() - 0.5) * 16;
+    e.vy = -(38 + Math.random() * 50) * (0.45 + 0.55 * heatBoost);
+    e.size = 1.8 + Math.random() * 3.4;
+    e.life = randomHeight ? Math.random() : 1.0;
+    e.maxLife = 1.0;
+    e.wobblePhase = Math.random() * Math.PI * 2;
+    e.hueShift = Math.random();
+    sim.embers.push(e);
   }
 
   function spawnEnergyParticle(node, railY) {
-    sim.energyStreams.push({
-      x: node.x,
-      y: railY,
-      targetX: STAGE.doorX + 18,
-      vx: 390 + Math.random() * 130,
-      size: 3.6 + Math.random() * 2.4,
-      alpha: 1.0,
-      synergy: sim.rails[node.rail]?.synergy || false
-    });
+    const limits = getParticleLimits();
+    if (sim.energyStreams.length >= limits.streams) return;
+
+    const p = particlePools.streams.pop() || {};
+    p.x = node.x;
+    p.startX = node.x;
+    p.y = railY;
+    p.baseY = railY;
+    p.targetX = STAGE.doorX + 18;
+    p.vx = 390 + Math.random() * 130;
+    p.size = 3.6 + Math.random() * 2.4;
+    p.alpha = 1.0;
+    p.phase = Math.random() * Math.PI * 2;
+    p.synergy = Boolean(sim.rails[node.rail]?.synergy);
+    sim.energyStreams.push(p);
   }
 
   function spawnSpark(x, y, color = '#ff5c47') {
+    const limits = getParticleLimits();
+    if (sim.sparks.length >= limits.sparks) return;
+
     const angle = Math.random() * Math.PI * 2;
     const speed = 55 + Math.random() * 140;
-    sim.sparks.push({
-      x,
-      y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      life: 0.35 + Math.random() * 0.25,
-      maxLife: 0.5,
-      color
-    });
+    const maxLife = 0.35 + Math.random() * 0.25;
+    const s = particlePools.sparks.pop() || {};
+    s.x = x;
+    s.y = y;
+    s.prevX = x;
+    s.prevY = y;
+    s.vx = Math.cos(angle) * speed;
+    s.vy = Math.sin(angle) * speed;
+    s.life = maxLife;
+    s.maxLife = maxLife;
+    s.color = color;
+    sim.sparks.push(s);
   }
 
   // --------------------------------------------------------------------------
@@ -1390,6 +1466,19 @@
       const nextPhase = norm < 0.48 ? 'TELEGRAPH' : (norm < 0.84 ? 'CLAMPED' : 'RELEASE');
       if (nextPhase === 'CLAMPED' && sim.dampenerPhaseState !== 'CLAMPED') {
         audio.playDampenerClamp();
+        const burstPerNode = prefersReducedMotion ? 2 : 6;
+        for (const n of sim.nodes) {
+          if (sim.draggingNodeId === n.id) continue;
+          const hitDampener = sim.dampeners.some(
+            (d) => d.rail === n.rail && (n.col === d.colStart || n.col === d.colEnd)
+          );
+          if (hitDampener) {
+            n.clampFlash = 1.0;
+            for (let k = 0; k < burstPerNode; k++) {
+              spawnSpark(n.x, n.y, k % 2 === 0 ? '#c48cff' : '#ff8c7a');
+            }
+          }
+        }
       }
       sim.dampenerPhaseState = nextPhase;
 
@@ -1413,6 +1502,12 @@
 
     for (const node of sim.nodes) {
       node.pulsePhase += dt * 3.2;
+      if (node.selectPulse > 0) {
+        node.selectPulse = Math.max(0, node.selectPulse - dt * 2.8);
+      }
+      if (node.clampFlash > 0) {
+        node.clampFlash = Math.max(0, node.clampFlash - dt * 3.2);
+      }
       if (sim.draggingNodeId !== node.id) {
         node.x += (node.targetX - node.x) * posLerp;
         node.y += (node.targetY - node.y) * posLerp;
@@ -1595,37 +1690,53 @@
   }
 
   function updateParticles(dt) {
+    const wobbleAmp = prefersReducedMotion ? 5 : 14;
     for (let i = sim.embers.length - 1; i >= 0; i--) {
       const e = sim.embers[i];
       e.y += e.vy * dt;
-      e.x += (e.vx + Math.sin(sim.time * 3.5 + e.wobblePhase) * 14) * dt;
+      e.x += (e.vx + Math.sin(sim.time * 3.5 + e.wobblePhase) * wobbleAmp) * dt;
       e.life -= dt * 0.22;
       if (e.life <= 0 || e.y < STAGE.top - 45) {
-        sim.embers.splice(i, 1);
+        sim.embers[i] = sim.embers[sim.embers.length - 1];
+        sim.embers.pop();
+        releaseToPool(particlePools.embers, e);
       }
     }
 
     for (let i = sim.energyStreams.length - 1; i >= 0; i--) {
       const p = sim.energyStreams[i];
+      p.vx = Math.min(680, p.vx + 160 * dt);
       p.x += p.vx * dt;
+      const span = Math.max(1, p.targetX - p.startX);
+      const progress = Math.max(0, Math.min(1, (p.x - p.startX) / span));
+      const amp = prefersReducedMotion ? 0 : (p.synergy ? 6.5 : 3.2);
+      p.y = p.baseY + Math.sin(progress * Math.PI * 2 + p.phase) * amp * Math.sin(progress * Math.PI);
       if (p.x >= p.targetX) {
         sim.doorPulse = 1.0;
         if (sim.state === STATES.PLAYING) {
           audio.playHarvestPulse(p.synergy);
-          spawnSpark(p.targetX, p.y, '#ffe285');
+          spawnSpark(p.targetX, p.baseY, '#ffe285');
         }
-        sim.energyStreams.splice(i, 1);
+        sim.energyStreams[i] = sim.energyStreams[sim.energyStreams.length - 1];
+        sim.energyStreams.pop();
+        releaseToPool(particlePools.streams, p);
       }
     }
 
+    const drag = Math.exp(-3.2 * dt);
     for (let i = sim.sparks.length - 1; i >= 0; i--) {
       const s = sim.sparks[i];
+      s.prevX = s.x;
+      s.prevY = s.y;
+      s.vx *= drag;
+      s.vy = s.vy * drag + 175 * dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
-      s.vy += 180 * dt;
       s.life -= dt;
       if (s.life <= 0) {
-        sim.sparks.splice(i, 1);
+        sim.sparks[i] = sim.sparks[sim.sparks.length - 1];
+        sim.sparks.pop();
+        releaseToPool(particlePools.sparks, s);
       }
     }
   }
@@ -2235,12 +2346,18 @@
       const w = STAGE.right - STAGE.left;
 
       if (rail.shorted) {
-        const pulse = 0.25 + 0.2 * Math.sin(sim.time * 16);
+        const pulse = prefersReducedMotion ? 0.3 : (0.25 + 0.2 * Math.sin(sim.time * 16));
         ctx.fillStyle = `rgba(255, 58, 48, ${pulse})`;
         ctx.fillRect(STAGE.left, y - 18, w, 36);
       } else if (rail.synergy) {
         ctx.fillStyle = 'rgba(255, 209, 102, 0.11)';
         ctx.fillRect(STAGE.left, y - 14, w, 28);
+      }
+
+      if (rail.resonanceFlash > 0.02 && !rail.shorted) {
+        const auraH = 12 + (1 - rail.resonanceFlash) * 14;
+        ctx.fillStyle = `rgba(255, 214, 112, ${rail.resonanceFlash * 0.28})`;
+        ctx.fillRect(STAGE.left, y - auraH * 0.5, w, auraH);
       }
 
       // Cast shadow below metallic percussion bar
@@ -2373,14 +2490,26 @@
   }
 
   function renderEmberParticles() {
+    if (sim.embers.length === 0) return;
     ctx.save();
-    for (const e of sim.embers) {
-      const alpha = Math.max(0, Math.min(1, e.life));
+    for (let i = 0; i < sim.embers.length; i++) {
+      const e = sim.embers[i];
+      const lifeRatio = Math.max(0, Math.min(1, e.life));
+      const fadeIn = Math.min(1, (1 - lifeRatio) * 5 + 0.25);
+      const alpha = lifeRatio * fadeIn * 0.88;
+      const r = e.size * (0.55 + lifeRatio * 0.45);
       const g = Math.round(90 + e.hueShift * 110);
-      ctx.fillStyle = `rgba(255, ${g}, 24, ${alpha * 0.85})`;
+      ctx.fillStyle = `rgba(255, ${g}, 24, ${alpha})`;
       ctx.beginPath();
-      ctx.arc(e.x, e.y, e.size * (0.6 + alpha * 0.4), 0, Math.PI * 2);
+      ctx.arc(e.x, e.y, r, 0, Math.PI * 2);
       ctx.fill();
+
+      if (lifeRatio > 0.35 && e.size > 2.4) {
+        ctx.fillStyle = `rgba(255, 240, 185, ${alpha * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -2391,6 +2520,14 @@
     ctx.save();
     for (let i = 0; i < sim.energyStreams.length; i++) {
       const p = sim.energyStreams[i];
+      const tailLen = Math.min(34, 16 + (p.vx - 380) * 0.06);
+      ctx.strokeStyle = p.synergy ? 'rgba(255, 224, 130, 0.78)' : 'rgba(255, 190, 95, 0.65)';
+      ctx.lineWidth = p.synergy ? 2.6 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(p.x - tailLen, p.y);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+
       const drawR = p.size * 2.8;
       const sprite = p.synergy ? renderCache.orbSynergy : renderCache.orbNormal;
       if (sprite) {
@@ -2401,13 +2538,6 @@
         ctx.arc(p.x, p.y, p.size * 1.4, 0, Math.PI * 2);
         ctx.fill();
       }
-
-      ctx.strokeStyle = 'rgba(255, 224, 130, 0.72)';
-      ctx.lineWidth = p.synergy ? 2.6 : 1.8;
-      ctx.beginPath();
-      ctx.moveTo(p.x - 22, p.y);
-      ctx.lineTo(p.x, p.y);
-      ctx.stroke();
     }
     ctx.restore();
   }
@@ -2436,8 +2566,28 @@
         ctx.fill();
       }
 
+      if (node.selectPulse > 0.02 && !prefersReducedMotion) {
+        const rippleR = r + 6 + (1 - node.selectPulse) * 20;
+        ctx.strokeStyle = isPos
+          ? `rgba(255, 224, 130, ${node.selectPulse * 0.85})`
+          : `rgba(124, 229, 247, ${node.selectPulse * 0.85})`;
+        ctx.lineWidth = 2.4 * node.selectPulse + 0.6;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, rippleR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (node.clampFlash > 0.02) {
+        const flashR = r + 8 + (1 - node.clampFlash) * 14;
+        ctx.strokeStyle = `rgba(196, 140, 255, ${node.clampFlash * 0.85})`;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, flashR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       if (isSelected) {
-        const ringPulse = 1 + 0.06 * Math.sin(sim.time * 5);
+        const ringPulse = prefersReducedMotion ? 1 : (1 + 0.06 * Math.sin(sim.time * 5));
         ctx.strokeStyle = 'rgba(255, 232, 160, 0.95)';
         ctx.lineWidth = 2.2;
         ctx.setLineDash([6, 4]);
@@ -2649,7 +2799,7 @@
       const y = d.y;
 
       if (d.state === 'TELEGRAPH') {
-        const blink = 0.35 + 0.35 * Math.sin(sim.time * 18);
+        const blink = prefersReducedMotion ? 0.45 : (0.35 + 0.35 * Math.sin(sim.time * 18));
         ctx.strokeStyle = `rgba(255, 136, 92, ${blink + 0.28})`;
         ctx.lineWidth = 2;
         ctx.setLineDash([6, 4]);
@@ -2724,13 +2874,22 @@
   }
 
   function renderSparks() {
+    if (sim.sparks.length === 0) return;
     ctx.save();
-    for (const s of sim.sparks) {
-      const alpha = Math.max(0, s.life / s.maxLife);
-      ctx.fillStyle = s.color;
+    for (let i = 0; i < sim.sparks.length; i++) {
+      const s = sim.sparks[i];
+      const alpha = Math.max(0, Math.min(1, s.life / Math.max(0.01, s.maxLife)));
       ctx.globalAlpha = alpha;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 2.2 * alpha + 0.6;
       ctx.beginPath();
-      ctx.arc(s.x, s.y, 2.4, 0, Math.PI * 2);
+      ctx.moveTo(s.prevX, s.prevY);
+      ctx.lineTo(s.x, s.y);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff5d6';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 1.4, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();

@@ -1238,3 +1238,24 @@ button:focus-visible {
     display: none;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-card {
+    animation: none;
+  }
+
+  .hud-alert {
+    animation: none;
+  }
+
+  .meter-fill,
+  .mini-fill,
+  .node-chip,
+  .level-card,
+  .hud-btn,
+  .primary-btn,
+  .secondary-btn,
+  .ghost-btn {
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -432,8 +432,21 @@
       dpr: 1,
       scale: 1,
       offsetX: 0,
-      offsetY: 0
+      offsetY: 0,
+      hudTopInset: 0
     }
+  };
+
+  const renderCache = {
+    bgGrad: null,
+    bgW: 0,
+    bgH: 0,
+    staticCanvas: null,
+    staticDpr: 0,
+    staticRailCount: -1,
+    staticDirty: true,
+    orbNormal: null,
+    orbSynergy: null
   };
 
   // --------------------------------------------------------------------------
@@ -502,8 +515,10 @@
     if (!dom.canvas) return { x: 0, y: 0 };
     const rect = dom.canvas.getBoundingClientRect();
     const scale = sim.view.scale > 0 ? sim.view.scale : 1;
-    const sx = clientX - rect.left;
-    const sy = clientY - rect.top;
+    const scaleX = rect.width > 0 ? sim.view.cssW / rect.width : 1;
+    const scaleY = rect.height > 0 ? sim.view.cssH / rect.height : 1;
+    const sx = (clientX - rect.left) * scaleX;
+    const sy = (clientY - rect.top) * scaleY;
     return {
       x: (sx - sim.view.offsetX) / scale,
       y: (sy - sim.view.offsetY) / scale
@@ -640,6 +655,10 @@
       spawnEmberParticle(true);
     }
 
+    if (renderCache.staticRailCount !== cfg.railCount) {
+      renderCache.staticDirty = true;
+    }
+
     // Sync HUD labels & build Node Status Strip
     if (dom.levelNum) dom.levelNum.textContent = cfg.code;
     if (dom.levelName) dom.levelName.textContent = cfg.name;
@@ -742,6 +761,9 @@
 
     const isEnded = nextState === STATES.WIN || nextState === STATES.LOSE;
     if (dom.completionOverlay) dom.completionOverlay.classList.toggle('hidden', !isEnded);
+
+    // Recompute viewport safe-area alignment when HUD visibility changes
+    resizeCanvas();
   }
 
   function startSelectedLevel(levelIdx = sim.selectedLevelIndex) {
@@ -1118,13 +1140,16 @@
       }
     }
 
-    // 3. Interpolate node positions & update node thermal states
+    // 3. Interpolate node positions & update node thermal states (frame-rate independent smoothing)
+    const posLerp = 1 - Math.exp(-16 * dt);
+    const heatLerp = 1 - Math.exp(-2.4 * dt);
+    const coolLerp = 1 - Math.exp(-1.5 * dt);
+
     for (const node of sim.nodes) {
       node.pulsePhase += dt * 3.2;
       if (sim.draggingNodeId !== node.id) {
-        const lerp = Math.min(1, dt * 16);
-        node.x += (node.targetX - node.x) * lerp;
-        node.y += (node.targetY - node.y) * lerp;
+        node.x += (node.targetX - node.x) * posLerp;
+        node.y += (node.targetY - node.y) * posLerp;
       }
       node.shorted = false;
       node.dampened = false;
@@ -1140,7 +1165,7 @@
         const dist = Math.abs(node.x - h.x);
         const halfW = h.widthPx * 0.58;
         if (dist < halfW) {
-          const heatRatio = Math.max(0.2, h.availableHeat / h.maxHeat);
+          const heatRatio = Math.max(0.2, h.availableHeat / Math.max(1, h.maxHeat));
           const overlap = (1 - (dist / halfW) * 0.4) * heatRatio;
           if (overlap > bestOverlap) {
             bestOverlap = overlap;
@@ -1153,9 +1178,9 @@
         node.inPlume = true;
         node.activeHearth = bestHearth;
         const targetTemp = AMBIENT_TEMP_C + (MAX_NODE_TEMP_C - AMBIENT_TEMP_C) * Math.min(1, bestOverlap * 1.15);
-        node.temperature += (targetTemp - node.temperature) * Math.min(1, dt * 2.4);
+        node.temperature += (targetTemp - node.temperature) * heatLerp;
       } else {
-        node.temperature += (AMBIENT_TEMP_C - node.temperature) * Math.min(1, dt * 1.5);
+        node.temperature += (AMBIENT_TEMP_C - node.temperature) * coolLerp;
       }
       node.tempState = getTemperatureLabel(node.temperature);
     }
@@ -1352,24 +1377,205 @@
   }
 
   // --------------------------------------------------------------------------
-  // Canvas Rendering Pipeline
+  // Canvas Rendering Pipeline & Offscreen Caching
   // --------------------------------------------------------------------------
+  function createOffscreenCanvas(pixelW, pixelH) {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const c = document.createElement('canvas');
+    if (!c || typeof c.getContext !== 'function') return null;
+    c.width = Math.max(1, Math.round(pixelW));
+    c.height = Math.max(1, Math.round(pixelH));
+    const offCtx = c.getContext('2d');
+    if (!offCtx || typeof offCtx.createLinearGradient !== 'function') return null;
+    return { canvas: c, ctx: offCtx };
+  }
+
+  function ensureOrbSprites() {
+    if (renderCache.orbNormal && renderCache.orbSynergy) return;
+    const buildOrb = (midColor) => {
+      const size = 72;
+      const off = createOffscreenCanvas(size, size);
+      if (!off) return null;
+      const oCtx = off.ctx;
+      const half = size * 0.5;
+      const grad = oCtx.createRadialGradient(half, half, 2, half, half, half);
+      grad.addColorStop(0, '#fff7cf');
+      grad.addColorStop(0.45, midColor);
+      grad.addColorStop(1, 'rgba(255, 175, 45, 0)');
+      oCtx.fillStyle = grad;
+      oCtx.beginPath();
+      oCtx.arc(half, half, half, 0, Math.PI * 2);
+      oCtx.fill();
+      return off.canvas;
+    };
+    renderCache.orbNormal = buildOrb('#ffaa3b');
+    renderCache.orbSynergy = buildOrb('#ffd166');
+  }
+
+  function drawStaticArchitecture(targetCtx, railCount) {
+    targetCtx.save();
+    // Arched acoustic hall tiers & radial ribs in deep background
+    for (let tier = 0; tier < 4; tier++) {
+      const rx = 560 - tier * 85;
+      const ry = 270 - tier * 42;
+      targetCtx.beginPath();
+      targetCtx.ellipse(585, 440, rx, ry, 0, Math.PI, Math.PI * 2);
+      targetCtx.strokeStyle = `rgba(176, 108, 52, ${0.09 + tier * 0.035})`;
+      targetCtx.lineWidth = 2;
+      targetCtx.stroke();
+    }
+
+    for (let rib = 0; rib <= 6; rib++) {
+      const angle = Math.PI + (Math.PI * rib) / 6;
+      targetCtx.beginPath();
+      targetCtx.moveTo(585 + Math.cos(angle) * 305, 440 + Math.sin(angle) * 144);
+      targetCtx.lineTo(585 + Math.cos(angle) * 560, 440 + Math.sin(angle) * 270);
+      targetCtx.strokeStyle = 'rgba(176, 108, 52, 0.075)';
+      targetCtx.lineWidth = 1.5;
+      targetCtx.stroke();
+    }
+
+    const beamX = [280, 560, 840];
+    for (let i = 0; i < beamX.length; i++) {
+      const x = beamX[i];
+      const beamGrad = targetCtx.createLinearGradient(x, 40, x, 640);
+      beamGrad.addColorStop(0, 'rgba(255, 186, 92, 0.08)');
+      beamGrad.addColorStop(0.55, 'rgba(255, 130, 52, 0.03)');
+      beamGrad.addColorStop(1, 'rgba(255, 90, 20, 0)');
+      targetCtx.fillStyle = beamGrad;
+      targetCtx.beginPath();
+      targetCtx.moveTo(x - 46, 0);
+      targetCtx.lineTo(x + 46, 0);
+      targetCtx.lineTo(x + 175, 650);
+      targetCtx.lineTo(x - 175, 650);
+      targetCtx.closePath();
+      targetCtx.fill();
+    }
+
+    const topBound = railCount === 1 ? getRailY(0, 1) - 64 : STAGE.top - 30;
+    const botBound = railCount === 1 ? getRailY(0, 1) + 64 : STAGE.bottom + 34;
+
+    // Left Bronze Acoustic Pylon
+    const pylonGrad = targetCtx.createLinearGradient(STAGE.left - 34, 0, STAGE.left + 8, 0);
+    pylonGrad.addColorStop(0, '#2a1a12');
+    pylonGrad.addColorStop(0.5, '#694022');
+    pylonGrad.addColorStop(1, '#331f14');
+    targetCtx.fillStyle = pylonGrad;
+    targetCtx.strokeStyle = 'rgba(214, 143, 74, 0.45)';
+    targetCtx.lineWidth = 1.5;
+    roundRect(targetCtx, STAGE.left - 28, topBound, 32, botBound - topBound, 8);
+    targetCtx.fill();
+    targetCtx.stroke();
+
+    // Right Conduit Bus Frame feeding into the Auxiliary Door
+    const busGrad = targetCtx.createLinearGradient(STAGE.right - 6, 0, STAGE.right + 28, 0);
+    busGrad.addColorStop(0, '#362116');
+    busGrad.addColorStop(0.5, '#7c4c29');
+    busGrad.addColorStop(1, '#2b1911');
+    targetCtx.fillStyle = busGrad;
+    roundRect(targetCtx, STAGE.right - 4, topBound, 32, botBound - topBound, 8);
+    targetCtx.fill();
+    targetCtx.stroke();
+
+    // Bronze rivets along left pylon & right bus frame
+    targetCtx.fillStyle = '#d99a56';
+    for (let ry = topBound + 14; ry <= botBound - 14; ry += 32) {
+      targetCtx.beginPath();
+      targetCtx.arc(STAGE.left - 12, ry, 2.2, 0, Math.PI * 2);
+      targetCtx.arc(STAGE.right + 12, ry, 2.2, 0, Math.PI * 2);
+      targetCtx.fill();
+    }
+
+    // Amphitheater stone-bronze floor deck
+    const floorGrad = targetCtx.createLinearGradient(0, STAGE.hearthY - 12, 0, WORLD_H);
+    floorGrad.addColorStop(0, '#1e1414');
+    floorGrad.addColorStop(0.3, '#130c0e');
+    floorGrad.addColorStop(1, '#090608');
+    targetCtx.fillStyle = floorGrad;
+    targetCtx.fillRect(0, STAGE.hearthY - 6, WORLD_W, WORLD_H - STAGE.hearthY + 6);
+
+    targetCtx.strokeStyle = 'rgba(205, 133, 63, 0.32)';
+    targetCtx.lineWidth = 1.5;
+    targetCtx.beginPath();
+    targetCtx.moveTo(60, STAGE.hearthY - 6);
+    targetCtx.lineTo(WORLD_W - 40, STAGE.hearthY - 6);
+    targetCtx.stroke();
+    targetCtx.restore();
+  }
+
+  function ensureStaticLayer(dpr, railCount) {
+    if (!renderCache.staticDirty &&
+        renderCache.staticCanvas &&
+        renderCache.staticDpr === dpr &&
+        renderCache.staticRailCount === railCount) {
+      return true;
+    }
+    const off = createOffscreenCanvas(WORLD_W * dpr, WORLD_H * dpr);
+    if (!off) return false;
+    off.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    off.ctx.clearRect(0, 0, WORLD_W, WORLD_H);
+    drawStaticArchitecture(off.ctx, railCount);
+    renderCache.staticCanvas = off.canvas;
+    renderCache.staticDpr = dpr;
+    renderCache.staticRailCount = railCount;
+    renderCache.staticDirty = false;
+    return true;
+  }
+
+  function measureHudTopInset() {
+    if (!dom.hud || dom.hud.classList.contains('hidden')) return 0;
+    const h = Number(dom.hud.offsetHeight) || 0;
+    const top = Number(dom.hud.offsetTop) || 0;
+    if (h <= 0) return 0;
+    return top + h + 6;
+  }
+
   function resizeCanvas() {
     if (!dom.canvas) return;
-    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 3));
     const rawW = (dom.container && dom.container.clientWidth) || window.innerWidth || WORLD_W;
     const rawH = (dom.container && dom.container.clientHeight) || window.innerHeight || WORLD_H;
     const cssW = Math.max(1, rawW);
     const cssH = Math.max(1, rawH);
 
-    dom.canvas.width = Math.round(cssW * dpr);
-    dom.canvas.height = Math.round(cssH * dpr);
+    // Avoid unnecessary canvas backing buffer reallocations when dimensions are unchanged
+    const targetW = Math.round(cssW * dpr);
+    const targetH = Math.round(cssH * dpr);
+    if (dom.canvas.width !== targetW || dom.canvas.height !== targetH) {
+      dom.canvas.width = targetW;
+      dom.canvas.height = targetH;
+      renderCache.bgGrad = null;
+    }
 
-    const scale = Math.max(0.01, Math.min(cssW / WORLD_W, cssH / WORLD_H));
-    const offsetX = (cssW - WORLD_W * scale) * 0.5;
-    const offsetY = (cssH - WORLD_H * scale) * 0.5;
+    const hudTopInset = measureHudTopInset();
+    let scale = Math.max(0.01, Math.min(cssW / WORLD_W, cssH / WORLD_H));
+    let offsetX = (cssW - WORLD_W * scale) * 0.5;
+    let offsetY = (cssH - WORLD_H * scale) * 0.5;
 
-    sim.view = { cssW, cssH, dpr, scale, offsetX, offsetY };
+    // On mobile/tablet or short viewports where stacked HUD overlaps world y=96,
+    // uniformly fit the gameplay stage cleanly below the HUD without stretching or clipping.
+    const worldSafeTop = 102;
+    if (hudTopInset > 0 && offsetY + worldSafeTop * scale < hudTopInset) {
+      const footerSafe = dom.hudFooter && !dom.hudFooter.classList.contains('hidden') && (Number(dom.hudFooter.offsetHeight) || 0) > 0
+        ? (Number(dom.hudFooter.offsetHeight) + 14)
+        : 8;
+      const availH = Math.max(140, cssH - hudTopInset - footerSafe);
+      const visibleWorldH = WORLD_H - worldSafeTop;
+      scale = Math.max(0.01, Math.min(cssW / WORLD_W, availH / visibleWorldH));
+      offsetX = (cssW - WORLD_W * scale) * 0.5;
+      offsetY = hudTopInset - worldSafeTop * scale + (availH - visibleWorldH * scale) * 0.5;
+    }
+
+    if (renderCache.bgW !== cssW || renderCache.bgH !== cssH) {
+      renderCache.bgGrad = null;
+      renderCache.bgW = cssW;
+      renderCache.bgH = cssH;
+    }
+    if (sim.view.dpr !== dpr) {
+      renderCache.staticDirty = true;
+    }
+
+    sim.view = { cssW, cssH, dpr, scale, offsetX, offsetY, hudTopInset };
   }
 
   function render() {
@@ -1379,20 +1585,27 @@
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
 
-    // 1. Full-bleed dark cinematic void backdrop
-    const bgGrad = ctx.createRadialGradient(
-      cssW * 0.5,
-      cssH * 0.55,
-      40,
-      cssW * 0.5,
-      cssH * 0.5,
-      Math.max(cssW, cssH) * 0.78
-    );
-    bgGrad.addColorStop(0, '#221517');
-    bgGrad.addColorStop(0.55, '#110b0e');
-    bgGrad.addColorStop(1, '#060407');
-    ctx.fillStyle = bgGrad;
+    // 1. Full-bleed dark cinematic void backdrop (cached gradient)
+    if (!renderCache.bgGrad) {
+      const bgGrad = ctx.createRadialGradient(
+        cssW * 0.5,
+        cssH * 0.55,
+        40,
+        cssW * 0.5,
+        cssH * 0.5,
+        Math.max(cssW, cssH) * 0.78
+      );
+      bgGrad.addColorStop(0, '#221517');
+      bgGrad.addColorStop(0.55, '#110b0e');
+      bgGrad.addColorStop(1, '#060407');
+      renderCache.bgGrad = bgGrad;
+    }
+    ctx.fillStyle = renderCache.bgGrad;
     ctx.fillRect(0, 0, cssW, cssH);
 
     // 2. Transform into normalized 1280x720 world coordinates
@@ -1416,80 +1629,16 @@
   }
 
   function renderAmphitheaterArchitecture() {
-    ctx.save();
-    // Arched acoustic hall tiers & radial ribs in deep background
-    for (let tier = 0; tier < 4; tier++) {
-      const rx = 560 - tier * 85;
-      const ry = 270 - tier * 42;
-      ctx.beginPath();
-      ctx.ellipse(585, 440, rx, ry, 0, Math.PI, Math.PI * 2);
-      ctx.strokeStyle = `rgba(176, 108, 52, ${0.09 + tier * 0.035})`;
-      ctx.lineWidth = 2;
-      ctx.stroke();
+    const railCount = sim.level.railCount;
+    if (ensureStaticLayer(sim.view.dpr, railCount) && renderCache.staticCanvas) {
+      ctx.drawImage(renderCache.staticCanvas, 0, 0, WORLD_W, WORLD_H);
+    } else {
+      drawStaticArchitecture(ctx, railCount);
     }
 
-    for (let rib = 0; rib <= 6; rib++) {
-      const angle = Math.PI + (Math.PI * rib) / 6;
-      ctx.beginPath();
-      ctx.moveTo(585 + Math.cos(angle) * 305, 440 + Math.sin(angle) * 144);
-      ctx.lineTo(585 + Math.cos(angle) * 560, 440 + Math.sin(angle) * 270);
-      ctx.strokeStyle = 'rgba(176, 108, 52, 0.075)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-
-    const beamX = [280, 560, 840];
-    for (let i = 0; i < beamX.length; i++) {
-      const x = beamX[i];
-      const beamGrad = ctx.createLinearGradient(x, 40, x, 640);
-      beamGrad.addColorStop(0, 'rgba(255, 186, 92, 0.08)');
-      beamGrad.addColorStop(0.55, 'rgba(255, 130, 52, 0.03)');
-      beamGrad.addColorStop(1, 'rgba(255, 90, 20, 0)');
-      ctx.fillStyle = beamGrad;
-      ctx.beginPath();
-      ctx.moveTo(x - 46, 0);
-      ctx.lineTo(x + 46, 0);
-      ctx.lineTo(x + 175, 650);
-      ctx.lineTo(x - 175, 650);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    const topBound = sim.level.railCount === 1 ? getRailY(0, 1) - 64 : STAGE.top - 30;
-    const botBound = sim.level.railCount === 1 ? getRailY(0, 1) + 64 : STAGE.bottom + 34;
-
-    // Left Bronze Acoustic Pylon
-    const pylonGrad = ctx.createLinearGradient(STAGE.left - 34, 0, STAGE.left + 8, 0);
-    pylonGrad.addColorStop(0, '#2a1a12');
-    pylonGrad.addColorStop(0.5, '#694022');
-    pylonGrad.addColorStop(1, '#331f14');
-    ctx.fillStyle = pylonGrad;
-    ctx.strokeStyle = 'rgba(214, 143, 74, 0.45)';
-    ctx.lineWidth = 1.5;
-    roundRect(ctx, STAGE.left - 28, topBound, 32, botBound - topBound, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    // Right Conduit Bus Frame feeding into the Auxiliary Door
-    const busGrad = ctx.createLinearGradient(STAGE.right - 6, 0, STAGE.right + 28, 0);
-    busGrad.addColorStop(0, '#362116');
-    busGrad.addColorStop(0.5, '#7c4c29');
-    busGrad.addColorStop(1, '#2b1911');
-    ctx.fillStyle = busGrad;
-    roundRect(ctx, STAGE.right - 4, topBound, 32, botBound - topBound, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    // Bronze rivets along left pylon & right bus frame
-    ctx.fillStyle = '#d99a56';
-    for (let ry = topBound + 14; ry <= botBound - 14; ry += 32) {
-      ctx.beginPath();
-      ctx.arc(STAGE.left - 12, ry, 2.2, 0, Math.PI * 2);
-      ctx.arc(STAGE.right + 12, ry, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Conduit cable connecting rail bus to Auxiliary Door
+    // Dynamic conduit cable connecting rail bus to Auxiliary Door
+    const topBound = railCount === 1 ? getRailY(0, 1) - 64 : STAGE.top - 30;
+    const botBound = railCount === 1 ? getRailY(0, 1) + 64 : STAGE.bottom + 34;
     const busMidY = (topBound + botBound) * 0.5;
     ctx.strokeStyle = sim.doorEnergy > 0 ? 'rgba(255, 204, 96, 0.7)' : 'rgba(184, 115, 51, 0.45)';
     ctx.lineWidth = 6;
@@ -1498,28 +1647,14 @@
     ctx.lineTo(STAGE.doorX, busMidY);
     ctx.stroke();
 
-    // Amphitheater stone-bronze floor deck
-    const floorGrad = ctx.createLinearGradient(0, STAGE.hearthY - 12, 0, WORLD_H);
-    floorGrad.addColorStop(0, '#1e1414');
-    floorGrad.addColorStop(0.3, '#130c0e');
-    floorGrad.addColorStop(1, '#090608');
-    ctx.fillStyle = floorGrad;
-    ctx.fillRect(0, STAGE.hearthY - 6, WORLD_W, WORLD_H - STAGE.hearthY + 6);
-
-    ctx.strokeStyle = 'rgba(205, 133, 63, 0.32)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(60, STAGE.hearthY - 6);
-    ctx.lineTo(WORLD_W - 40, STAGE.hearthY - 6);
-    ctx.stroke();
-
-    for (const d of sim.ambientDust) {
+    // Floating ambient golden motes
+    for (let i = 0; i < sim.ambientDust.length; i++) {
+      const d = sim.ambientDust[i];
       ctx.fillStyle = `rgba(255, 210, 135, ${d.alpha})`;
       ctx.beginPath();
       ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.restore();
   }
 
   function renderEmberHearthsAndPlumes() {
@@ -1785,16 +1920,21 @@
   }
 
   function renderEnergyStreams() {
+    if (sim.energyStreams.length === 0) return;
+    ensureOrbSprites();
     ctx.save();
-    for (const p of sim.energyStreams) {
-      const grad = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.size * 2.8);
-      grad.addColorStop(0, '#fff7cf');
-      grad.addColorStop(0.45, p.synergy ? '#ffd166' : '#ffaa3b');
-      grad.addColorStop(1, 'rgba(255, 175, 45, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * 2.8, 0, Math.PI * 2);
-      ctx.fill();
+    for (let i = 0; i < sim.energyStreams.length; i++) {
+      const p = sim.energyStreams[i];
+      const drawR = p.size * 2.8;
+      const sprite = p.synergy ? renderCache.orbSynergy : renderCache.orbNormal;
+      if (sprite) {
+        ctx.drawImage(sprite, p.x - drawR, p.y - drawR, drawR * 2, drawR * 2);
+      } else {
+        ctx.fillStyle = p.synergy ? '#ffd166' : '#ffaa3b';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.strokeStyle = 'rgba(255, 224, 130, 0.72)';
       ctx.lineWidth = p.synergy ? 2.6 : 1.8;
@@ -1901,12 +2041,14 @@
         ctx.fillText(node.label, node.x + r * 0.74, node.y - r * 0.74 + 0.5);
 
         // Node Telemetry Pill (Temperature State & Harvested Energy Value)
-        // Shown cleanly above every node in Level 1, or above selected/hovered/active/alerted nodes in Level 2
+        // Flip below Rail 1 nodes if placing above would collide with the node-strip / top HUD
         if (sim.level.railCount === 1 || isSelected || isHovered || node.inPlume || node.shorted || node.dampened) {
           const pillW = 114;
           const pillH = 28;
-          const pillX = node.x - pillW * 0.5;
-          const pillY = node.y - r - 40;
+          const pillX = Math.max(STAGE.left - 14, Math.min(STAGE.right - pillW + 14, node.x - pillW * 0.5));
+          const placeAbove = node.y - r - 40 >= 138 || sim.level.railCount === 1;
+          const pillY = placeAbove ? node.y - r - 40 : node.y + r + 10;
+          const pillCenterX = pillX + pillW * 0.5;
 
           ctx.fillStyle = 'rgba(15, 11, 14, 0.92)';
           ctx.strokeStyle = node.shorted
@@ -1925,17 +2067,17 @@
           ctx.textAlign = 'center';
           if (node.shorted) {
             ctx.fillStyle = '#ff8a7a';
-            ctx.fillText('SHORTED · MOVE!', node.x, pillY + 9);
+            ctx.fillText('SHORTED · MOVE!', pillCenterX, pillY + 9);
           } else if (node.dampened) {
             ctx.fillStyle = '#d7a8ff';
-            ctx.fillText('DAMPENED · MUTED', node.x, pillY + 9);
+            ctx.fillText('DAMPENED · MUTED', pillCenterX, pillY + 9);
           } else {
             ctx.fillStyle = tempNorm > 0.6 ? '#ff9654' : tempNorm > 0.2 ? '#ffd166' : '#8fd8e8';
-            ctx.fillText(`${Math.round(node.temperature)}°C ${node.tempState}`, node.x, pillY + 9);
+            ctx.fillText(`${Math.round(node.temperature)}°C ${node.tempState}`, pillCenterX, pillY + 9);
           }
 
           ctx.fillStyle = '#f4ece1';
-          ctx.fillText(`${node.energy.toFixed(1)} TH · R${node.rail + 1}P${node.col + 1}`, node.x, pillY + 21);
+          ctx.fillText(`${node.energy.toFixed(1)} TH · R${node.rail + 1}P${node.col + 1}`, pillCenterX, pillY + 21);
         }
       }
     }
@@ -2457,6 +2599,13 @@
   // --------------------------------------------------------------------------
   function bindEvents() {
     window.addEventListener('resize', resizeCanvas);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', resizeCanvas);
+    }
+    if (typeof ResizeObserver === 'function' && dom.container) {
+      const ro = new ResizeObserver(() => resizeCanvas());
+      ro.observe(dom.container);
+    }
     window.addEventListener('keydown', onKeyDown);
 
     if (dom.canvas) dom.canvas.addEventListener('pointerdown', onPointerDown);

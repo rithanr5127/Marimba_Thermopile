@@ -808,7 +808,7 @@
     }
 
     if (nextState !== STATES.PLAYING) {
-      releaseDraggedNode();
+      clearInputState();
     }
     if (nextState === STATES.MENU || nextState === STATES.WIN || nextState === STATES.LOSE) {
       sim.pausedByInstructions = false;
@@ -2852,10 +2852,50 @@
     }
   }
 
+  function isEditableTarget(el) {
+    if (!el || typeof el !== 'object') return false;
+    const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION') {
+      return true;
+    }
+    if (el.isContentEditable === true) return true;
+    if (typeof el.closest === 'function' && el.closest('[contenteditable="true"], [contenteditable=""]')) {
+      return true;
+    }
+    return false;
+  }
+
+  function isInteractiveUiControl(el) {
+    if (!el || typeof el !== 'object') return false;
+    if (el === dom.canvas || el === dom.container) return false;
+    if (el.classList && typeof el.classList.contains === 'function' && el.classList.contains('node-chip')) {
+      return false;
+    }
+    const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+    if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
+    if (typeof el.getAttribute === 'function') {
+      const role = el.getAttribute('role');
+      if (role === 'button' || role === 'link' || role === 'menuitem') return true;
+    }
+    return false;
+  }
+
+  const heldKeys = new Set();
+
+  function clearInputState() {
+    heldKeys.clear();
+    sim.hoveredNodeId = null;
+    if (dom.canvas && dom.canvas.style) {
+      dom.canvas.style.cursor = 'default';
+    }
+    releaseDraggedNode();
+  }
+
   function onPointerDown(e) {
     audio.unlock();
     if (sim.state !== STATES.PLAYING) return;
     if (e.pointerType === 'mouse' && e.button !== undefined && e.button !== 0) return;
+    if (typeof e.preventDefault === 'function') e.preventDefault();
     if (sim.draggingNodeId !== null) return;
 
     const pt = screenToWorld(e.clientX, e.clientY);
@@ -2927,38 +2967,66 @@
     releaseDraggedNode();
   }
 
+  function onKeyUp(e) {
+    const keyId = e && (e.code || e.key);
+    if (keyId) heldKeys.delete(keyId);
+  }
+
   function onKeyDown(e) {
-    if (dom.instructionsPanel && !dom.instructionsPanel.classList.contains('hidden')) {
-      if (e.key === 'Escape') {
+    if (!e) return;
+
+    // Never hijack browser/OS shortcuts (Ctrl+R, Ctrl+H, Ctrl+W, Alt+Arrow, Cmd+...)
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    // Never trigger game controls while user is typing in any input/editable field
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    if (isEditableTarget(e.target) || isEditableTarget(activeEl)) return;
+
+    const keyId = e.code || e.key;
+    if (keyId) heldKeys.add(keyId);
+
+    const instructionsOpen = dom.instructionsPanel && !dom.instructionsPanel.classList.contains('hidden');
+    if (instructionsOpen) {
+      if (!e.repeat && (e.key === 'Escape' || e.key === 'h' || e.key === 'H')) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
         closeInstructions();
       }
       return;
     }
 
     if (e.key === 'm' || e.key === 'M') {
-      audio.toggle();
+      if (!e.repeat) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        audio.toggle();
+      }
       return;
     }
 
     if (e.key === 'h' || e.key === 'H') {
-      if (sim.state === STATES.PLAYING || sim.state === STATES.MENU) {
+      if (!e.repeat && (sim.state === STATES.PLAYING || sim.state === STATES.MENU)) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
         openInstructions(sim.state === STATES.PLAYING);
       }
       return;
     }
 
     if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
-      if (sim.state === STATES.PLAYING) {
-        setGameState(STATES.PAUSED);
-      } else if (sim.state === STATES.PAUSED) {
-        setGameState(STATES.PLAYING);
+      if (!e.repeat) {
+        if (sim.state === STATES.PLAYING) {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          setGameState(STATES.PAUSED);
+        } else if (sim.state === STATES.PAUSED) {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          setGameState(STATES.PLAYING);
+        }
       }
       return;
     }
 
     if (e.key === 'r' || e.key === 'R') {
-      if (sim.state === STATES.PLAYING || sim.state === STATES.PAUSED ||
-          sim.state === STATES.WIN || sim.state === STATES.LOSE) {
+      if (!e.repeat && (sim.state === STATES.PLAYING || sim.state === STATES.PAUSED ||
+          sim.state === STATES.WIN || sim.state === STATES.LOSE)) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
         startSelectedLevel(sim.selectedLevelIndex);
       }
       return;
@@ -2966,25 +3034,43 @@
 
     if (sim.state !== STATES.PLAYING) return;
 
+    // Prevent page scrolling keys during active canvas gameplay
+    if (e.key === 'PageUp' || e.key === 'PageDown' || e.key === 'Home' || e.key === 'End') {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      return;
+    }
+
+    // Do not steal Space from focused HUD buttons (e.g. Pause/Mute/Restart keyboard activation)
     if (e.key === ' ') {
-      e.preventDefault();
-      flipSelectedNodePolarity();
+      if (isInteractiveUiControl(e.target) || isInteractiveUiControl(activeEl)) {
+        return;
+      }
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      if (!e.repeat) {
+        flipSelectedNodePolarity();
+      }
       return;
     }
 
     if (e.key === 'Tab') {
-      e.preventDefault();
+      if (typeof e.preventDefault === 'function') e.preventDefault();
       if (sim.nodes.length > 0 && sim.draggingNodeId === null) {
         const curIdx = Math.max(0, sim.nodes.findIndex((n) => n.id === sim.selectedNodeId));
-        const nextIdx = (curIdx + 1) % sim.nodes.length;
+        const step = e.shiftKey ? -1 : 1;
+        const nextIdx = (curIdx + step + sim.nodes.length) % sim.nodes.length;
         selectNodeById(sim.nodes[nextIdx].id);
       }
       return;
     }
 
-    const num = parseInt(e.key, 10);
-    if (!Number.isNaN(num) && num >= 1 && num <= sim.nodes.length && sim.draggingNodeId === null) {
-      selectNodeById(sim.nodes[num - 1].id);
+    if (typeof e.key === 'string' && /^[1-9]$/.test(e.key)) {
+      const num = parseInt(e.key, 10);
+      if (num >= 1 && num <= sim.nodes.length && sim.draggingNodeId === null) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (!e.repeat) {
+          selectNodeById(sim.nodes[num - 1].id);
+        }
+      }
       return;
     }
 
@@ -2996,7 +3082,7 @@
       case 'ArrowUp':
       case 'w':
       case 'W':
-        e.preventDefault();
+        if (typeof e.preventDefault === 'function') e.preventDefault();
         if (sim.level.railCount > 1) {
           moveNodeTo(node, node.rail - 1, node.col, true);
         }
@@ -3004,7 +3090,7 @@
       case 'ArrowDown':
       case 's':
       case 'S':
-        e.preventDefault();
+        if (typeof e.preventDefault === 'function') e.preventDefault();
         if (sim.level.railCount > 1) {
           moveNodeTo(node, node.rail + 1, node.col, true);
         }
@@ -3012,13 +3098,13 @@
       case 'ArrowLeft':
       case 'a':
       case 'A':
-        e.preventDefault();
+        if (typeof e.preventDefault === 'function') e.preventDefault();
         moveNodeTo(node, node.rail, node.col - 1, true);
         break;
       case 'ArrowRight':
       case 'd':
       case 'D':
-        e.preventDefault();
+        if (typeof e.preventDefault === 'function') e.preventDefault();
         moveNodeTo(node, node.rail, node.col + 1, true);
         break;
     }
@@ -3041,12 +3127,25 @@
       ro.observe(dom.container);
     }
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
 
-    if (dom.canvas) dom.canvas.addEventListener('pointerdown', onPointerDown);
+    if (dom.canvas) {
+      dom.canvas.addEventListener('pointerdown', onPointerDown);
+      dom.canvas.addEventListener('contextmenu', (e) => {
+        if (sim.state === STATES.PLAYING && typeof e.preventDefault === 'function') {
+          e.preventDefault();
+        }
+      });
+    }
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
-    window.addEventListener('blur', onPointerUp);
+    window.addEventListener('blur', clearInputState);
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) clearInputState();
+      });
+    }
 
     dom.levelCards.forEach((card) => {
       onClick(card, () => {

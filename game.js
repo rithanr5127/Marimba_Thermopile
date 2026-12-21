@@ -620,21 +620,26 @@
       });
     }
 
-    // Initialize cooling ember hearths with finite available heat
-    sim.hearths = cfg.hearths.map((h, idx) => ({
-      id: idx,
-      baseCol: h.col,
-      currentCol: h.col,
-      x: getColX(h.col, cfg.colCount),
-      widthCols: h.width,
-      widthPx: (h.width / denom) * usable,
-      driftAmp: h.driftAmp,
-      driftSpeed: h.driftSpeed,
-      phase: h.phase,
-      maxHeat: h.maxHeat,
-      availableHeat: h.maxHeat,
-      intensity: 1.0
-    }));
+    // Initialize cooling ember hearths with finite validated maxHeat
+    sim.hearths = cfg.hearths.map((h, idx) => {
+      const validMaxHeat = Number.isFinite(h.maxHeat) && h.maxHeat > 0 ? h.maxHeat : 50;
+      return {
+        id: idx,
+        baseCol: h.col,
+        currentCol: h.col,
+        x: getColX(h.col, cfg.colCount),
+        widthCols: h.width,
+        widthPx: (h.width / denom) * usable,
+        driftAmp: h.driftAmp,
+        driftSpeed: h.driftSpeed,
+        phase: h.phase,
+        maxHeat: validMaxHeat,
+        availableHeat: validMaxHeat,
+        intensity: 1.0,
+        beingHarvested: false,
+        exhausted: false
+      };
+    });
 
     // Initialize thermopile nodes with full state properties
     sim.nodes = cfg.initialNodes.map((n, idx) => {
@@ -861,7 +866,7 @@
 
     const energyRounded = Math.round(energyClamped);
     const stabilityRounded = Math.round(stabilityPct);
-    const emberRounded = Math.round(emberPct);
+    const emberRounded = emberPct > 0 && emberPct < 1 ? 1 : Math.round(emberPct);
 
     const shortedLabels = [];
     let synergyCount = 0;
@@ -936,12 +941,12 @@
       node._chipEl.classList.toggle('dampened', node.dampened);
       node._chipPol.className = `chip-pol ${isPos ? 'pos' : 'neg'}`;
       node._chipPol.textContent = `#${node.label}${isPos ? '+' : '−'}`;
-      const statusSuffix = node.shorted
-        ? 'SHORT'
+      const statusTag = node.shorted
+        ? ' SHORT'
         : node.dampened
-          ? 'MUTE'
-          : `${node.energy.toFixed(1)}TH`;
-      node._chipMeta.textContent = `R${node.rail + 1}·P${node.col + 1} ${statusSuffix}`;
+          ? ' MUTE'
+          : '';
+      node._chipMeta.textContent = `R${node.rail + 1}·P${node.col + 1} ${node.energy.toFixed(1)}TH${statusTag}`;
     }
 
     if (dom.alertBanner) {
@@ -964,12 +969,29 @@
   // Particle Spawners
   // --------------------------------------------------------------------------
   function spawnEmberParticle(randomHeight = false) {
-    const activeHearths = sim.hearths.filter((h) => h.availableHeat > 0.5 || sim.state === STATES.MENU);
-    if (activeHearths.length === 0) return;
+    let activeCount = 0;
+    for (let i = 0; i < sim.hearths.length; i++) {
+      const h = sim.hearths[i];
+      if (sim.state === STATES.MENU || (h.availableHeat > 0.05 && !h.exhausted)) activeCount++;
+    }
+    if (activeCount === 0) return;
 
-    const h = activeHearths[Math.floor(Math.random() * activeHearths.length)];
-    const originX = h.x + (Math.random() - 0.5) * h.widthPx * 0.88;
-    const heatBoost = sim.state === STATES.MENU ? 0.75 : h.intensity;
+    let pick = Math.floor(Math.random() * activeCount);
+    let chosen = null;
+    for (let i = 0; i < sim.hearths.length; i++) {
+      const h = sim.hearths[i];
+      if (sim.state === STATES.MENU || (h.availableHeat > 0.05 && !h.exhausted)) {
+        if (pick === 0) {
+          chosen = h;
+          break;
+        }
+        pick--;
+      }
+    }
+    if (!chosen) return;
+
+    const originX = chosen.x + (Math.random() - 0.5) * chosen.widthPx * 0.88;
+    const heatBoost = sim.state === STATES.MENU ? 0.75 : chosen.intensity;
 
     const startY = randomHeight
       ? STAGE.top + Math.random() * (STAGE.hearthY - STAGE.top)
@@ -1215,31 +1237,43 @@
     sim.elapsedPlayTime += dt;
     const cfg = sim.level;
 
-    // 1. Update Cooling Ember Hearths (finite availableHeat + optional drift)
+    // 1. Update Cooling Ember Hearths (finite clamped availableHeat + optional drift)
     let totalHeat = 0;
     let totalMaxHeat = 0;
 
     for (const h of sim.hearths) {
+      h.beingHarvested = false;
+
       if (h.driftAmp > 0) {
         h.currentCol = h.baseCol + Math.sin(sim.time * h.driftSpeed + h.phase) * h.driftAmp;
         h.currentCol = Math.max(0.4, Math.min(cfg.colCount - 1.4, h.currentCol));
         h.x = getColX(h.currentCol, cfg.colCount);
       }
 
-      if (h.availableHeat > 0) {
-        h.availableHeat = Math.max(0, h.availableHeat - cfg.ambientCoolRate * dt);
+      if (h.availableHeat > 0 && cfg.ambientCoolRate > 0) {
+        h.availableHeat = Math.max(0, Math.min(h.maxHeat, h.availableHeat - cfg.ambientCoolRate * dt));
+      } else {
+        h.availableHeat = Math.max(0, Math.min(h.maxHeat, h.availableHeat));
       }
+
+      if (h.availableHeat <= 0.0005) {
+        h.availableHeat = 0;
+        h.exhausted = true;
+      } else {
+        h.exhausted = false;
+      }
+
       const maxHeat = Math.max(1, h.maxHeat);
       const heatRatio = h.availableHeat / maxHeat;
-      h.intensity = heatRatio > 0 ? (0.25 + 0.75 * heatRatio) * (0.9 + 0.1 * Math.sin(sim.time * 2.5 + h.phase)) : 0;
+      h.intensity = heatRatio > 0 ? (0.22 + 0.78 * heatRatio) * (0.9 + 0.1 * Math.sin(sim.time * 2.5 + h.phase)) : 0;
 
       totalHeat += h.availableHeat;
       totalMaxHeat += maxHeat;
     }
 
-    sim.emberRemaining = totalMaxHeat > 0 ? (totalHeat / totalMaxHeat) * 100 : 0;
+    sim.emberRemaining = totalMaxHeat > 0 ? Math.max(0, Math.min(100, (totalHeat / totalMaxHeat) * 100)) : 0;
 
-    if (totalHeat > 1 && sim.embers.length < 50 && Math.random() < 0.7) {
+    if (totalHeat > 0.2 && sim.embers.length < 50 && Math.random() < 0.7) {
       spawnEmberParticle(false);
     }
 
@@ -1364,6 +1398,11 @@
 
         if (Number.isFinite(harvested) && harvested > 0) {
           node.activeHearth.availableHeat = Math.max(0, node.activeHearth.availableHeat - harvested);
+          node.activeHearth.beingHarvested = true;
+          if (node.activeHearth.availableHeat <= 0.0005) {
+            node.activeHearth.availableHeat = 0;
+            node.activeHearth.exhausted = true;
+          }
           node.energy += harvested;
           node.harvestRate = harvested / Math.max(0.0001, dt);
           totalHarvestedThisFrame += harvested;
@@ -1420,7 +1459,7 @@
       return;
     }
 
-    if (totalHeat <= 0.01 && sim.doorEnergy < cfg.energyTarget) {
+    if (totalHeat <= 0.001 && sim.doorEnergy < cfg.energyTarget) {
       sim.emberRemaining = 0;
       updateHUD();
       finishLevel(
@@ -1753,15 +1792,28 @@
   function renderEmberHearthsAndPlumes() {
     ctx.save();
     const plumeTop = sim.level.railCount === 1 ? getRailY(0, 1) - 70 : STAGE.top - 36;
+    const plumeH = Math.max(1, STAGE.hearthY - plumeTop);
 
     for (const h of sim.hearths) {
       const intensity = sim.state === STATES.MENU ? 0.72 : h.intensity;
       const heatRatio = sim.state === STATES.MENU ? 1 : (h.maxHeat > 0 ? h.availableHeat / h.maxHeat : 0);
 
+      // Subtle bronze drift guide rail beneath drifting Level 2 hearths
+      if (h.driftAmp > 0 && sim.state !== STATES.MENU) {
+        const minX = getColX(Math.max(0.4, h.baseCol - h.driftAmp), sim.level.colCount);
+        const maxX = getColX(Math.min(sim.level.colCount - 1.4, h.baseCol + h.driftAmp), sim.level.colCount);
+        ctx.strokeStyle = 'rgba(196, 126, 62, 0.25)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(minX, STAGE.hearthY + 8);
+        ctx.lineTo(maxX, STAGE.hearthY + 8);
+        ctx.stroke();
+      }
+
       if (intensity > 0.02) {
         const plumeGrad = ctx.createLinearGradient(h.x, STAGE.hearthY, h.x, plumeTop);
-        plumeGrad.addColorStop(0, `rgba(255, 98, 28, ${0.34 * intensity})`);
-        plumeGrad.addColorStop(0.5, `rgba(255, 132, 42, ${0.18 * intensity})`);
+        plumeGrad.addColorStop(0, `rgba(255, 98, 28, ${(h.beingHarvested ? 0.40 : 0.32) * intensity})`);
+        plumeGrad.addColorStop(0.5, `rgba(255, 142, 48, ${(h.beingHarvested ? 0.23 : 0.17) * intensity})`);
         plumeGrad.addColorStop(1, 'rgba(255, 175, 65, 0)');
 
         ctx.fillStyle = plumeGrad;
@@ -1772,6 +1824,23 @@
         ctx.lineTo(h.x - h.widthPx * 0.42, plumeTop);
         ctx.closePath();
         ctx.fill();
+
+        // Lightweight rising thermal distortion shimmer ribbons
+        ctx.strokeStyle = `rgba(255, 206, 120, ${0.14 * intensity})`;
+        ctx.lineWidth = 1.4;
+        for (let r = 0; r < 2; r++) {
+          const offsetX = (r === 0 ? -0.18 : 0.18) * h.widthPx;
+          ctx.beginPath();
+          for (let step = 0; step <= 6; step++) {
+            const frac = step / 6;
+            const sy = STAGE.hearthY - frac * plumeH * 0.92;
+            const sway = Math.sin(sim.time * 3.8 + h.phase + frac * 5 + r * 2.1) * (5 + frac * 4);
+            const sx = h.x + offsetX * (1 - frac * 0.25) + sway;
+            if (step === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
+        }
       }
 
       // Hearth brazier basin
@@ -1779,17 +1848,37 @@
       const basinX = h.x - basinW * 0.5;
       const basinY = STAGE.hearthY - 4;
 
-      ctx.fillStyle = heatRatio > 0 ? '#291712' : '#191415';
-      ctx.strokeStyle = heatRatio > 0 ? 'rgba(205, 120, 56, 0.58)' : 'rgba(110, 95, 88, 0.35)';
-      ctx.lineWidth = 1.5;
+      ctx.fillStyle = heatRatio > 0 ? '#291712' : '#181416';
+      ctx.strokeStyle = h.beingHarvested
+        ? 'rgba(255, 209, 102, 0.85)'
+        : heatRatio > 0
+          ? 'rgba(205, 120, 56, 0.58)'
+          : 'rgba(110, 95, 88, 0.35)';
+      ctx.lineWidth = h.beingHarvested ? 2 : 1.5;
       roundRect(ctx, basinX, basinY, basinW, 24, 9);
       ctx.fill();
       ctx.stroke();
 
+      // Coal bed nodules reflecting cooling progression -> cooled ash
+      for (let c = -2; c <= 2; c++) {
+        const cx = h.x + c * (basinW * 0.15);
+        const cy = basinY + 12 + (Math.abs(c) % 2) * 2;
+        const coalR = 5.5 - Math.abs(c) * 0.6;
+        if (heatRatio > 0) {
+          const g = Math.round(70 + heatRatio * 125);
+          ctx.fillStyle = `rgba(255, ${g}, 28, ${0.4 + 0.6 * heatRatio})`;
+        } else {
+          ctx.fillStyle = '#363033';
+        }
+        ctx.beginPath();
+        ctx.arc(cx, cy, coalR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       if (intensity > 0.02) {
         const glowGrad = ctx.createRadialGradient(h.x, basinY + 8, 6, h.x, basinY + 8, basinW * 0.54);
-        glowGrad.addColorStop(0, `rgba(255, 212, 110, ${0.9 * intensity})`);
-        glowGrad.addColorStop(0.45, `rgba(255, 96, 26, ${0.72 * intensity})`);
+        glowGrad.addColorStop(0, `rgba(255, 212, 110, ${0.88 * intensity})`);
+        glowGrad.addColorStop(0.45, `rgba(255, 96, 26, ${0.70 * intensity})`);
         glowGrad.addColorStop(1, 'rgba(180, 32, 6, 0)');
         ctx.fillStyle = glowGrad;
         ctx.beginPath();

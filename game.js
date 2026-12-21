@@ -1802,6 +1802,13 @@
     }
 
     const hudTopInset = measureHudTopInset();
+    if (dom.nodeStrip && dom.nodeStrip.style) {
+      if (cssW > 1060 && cssH > 520 && hudTopInset > 0) {
+        dom.nodeStrip.style.top = `${hudTopInset + 2}px`;
+      } else {
+        dom.nodeStrip.style.top = '';
+      }
+    }
     let scale = Math.max(0.01, Math.min(cssW / WORLD_W, cssH / WORLD_H));
     let offsetX = (cssW - WORLD_W * scale) * 0.5;
     let offsetY = (cssH - WORLD_H * scale) * 0.5;

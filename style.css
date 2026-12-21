@@ -108,6 +108,7 @@ button {
   height: 100%;
   cursor: default;
   touch-action: none;
+  contain: layout style;
 }
 
 /* ==========================================================================
@@ -129,7 +130,9 @@ button {
   border: 1px solid var(--border-bronze);
   border-radius: var(--radius-md);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 214, 150, 0.12);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  contain: layout style;
 }
 
 .hud-group {
@@ -414,6 +417,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.68rem;
   cursor: pointer;
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   transition: border-color 0.14s ease, transform 0.12s ease, background 0.14s ease;
 }
@@ -470,6 +474,7 @@ button {
   border-radius: 999px;
   font-size: 0.75rem;
   color: var(--text-muted);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   pointer-events: none;
   white-space: nowrap;
@@ -520,6 +525,7 @@ kbd {
   border: 1px solid var(--border-bronze);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-heavy), inset 0 1px 0 rgba(255, 214, 145, 0.16);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   display: flex;
   flex-direction: column;
@@ -803,6 +809,7 @@ kbd {
   overflow-y: auto;
   touch-action: pan-y;
   background: rgba(6, 4, 7, 0.66);
+  -webkit-backdrop-filter: blur(7px);
   backdrop-filter: blur(7px);
 }
 

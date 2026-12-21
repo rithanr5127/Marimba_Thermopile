@@ -299,6 +299,16 @@
       }
     }
 
+    suspend() {
+      this.activeVoiceEnds.length = 0;
+      try {
+        if (this.ctx && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+          const res = this.ctx.suspend();
+          if (res && typeof res.catch === 'function') res.catch(() => {});
+        }
+      } catch (_) {}
+    }
+
     toggle() {
       this.enabled = !this.enabled;
       if (dom.muteIcon) dom.muteIcon.textContent = this.enabled ? '♪ ON' : '♪ OFF';
@@ -606,7 +616,8 @@
     staticRailCount: -1,
     staticDirty: true,
     orbNormal: null,
-    orbSynergy: null
+    orbSynergy: null,
+    activeCols: []
   };
 
   let prefersReducedMotion = false;
@@ -614,10 +625,13 @@
     try {
       const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
       prefersReducedMotion = Boolean(mql && mql.matches);
+      const onMotionChange = (ev) => {
+        prefersReducedMotion = Boolean(ev && ev.matches);
+      };
       if (mql && typeof mql.addEventListener === 'function') {
-        mql.addEventListener('change', (ev) => {
-          prefersReducedMotion = Boolean(ev && ev.matches);
-        });
+        mql.addEventListener('change', onMotionChange);
+      } else if (mql && typeof mql.addListener === 'function') {
+        mql.addListener(onMotionChange);
       }
     } catch (_) {}
   }
@@ -2493,7 +2507,9 @@
   function renderMarimbaResonatorPipes() {
     const colCount = sim.level.colCount;
     const pipeTop = sim.level.railCount === 1 ? getRailY(0, 1) + 64 : STAGE.bottom + 24;
-    const activeCols = new Array(colCount).fill(false);
+    const activeCols = renderCache.activeCols;
+    if (activeCols.length !== colCount) activeCols.length = colCount;
+    activeCols.fill(false);
     for (let i = 0; i < sim.nodes.length; i++) {
       const n = sim.nodes[i];
       if (n.inPlume && !n.shorted && n.harvestRate > 0 && n.col >= 0 && n.col < colCount) {
@@ -3078,9 +3094,9 @@
 
         // Vertical bronze guide pistons guiding upper and lower clamp jaws
         ctx.fillStyle = 'rgba(166, 114, 68, 0.55)';
-        for (const px of [x + 12, x + d.w - 16]) {
-          ctx.fillRect(px, y - 20 - jawSpread, 4, (20 + jawSpread) * 2);
-        }
+        const pistonSpan = (20 + jawSpread) * 2;
+        ctx.fillRect(x + 12, y - 20 - jawSpread, 4, pistonSpan);
+        ctx.fillRect(x + d.w - 16, y - 20 - jawSpread, 4, pistonSpan);
 
         ctx.fillStyle = jawGrad;
         ctx.strokeStyle = '#ff9270';
@@ -3762,17 +3778,49 @@
   // UI Event Bindings
   // --------------------------------------------------------------------------
   let eventsBound = false;
+  let resizeObserver = null;
+  let resizeRafId = null;
+
+  function scheduleResize() {
+    if (typeof requestAnimationFrame !== 'function') {
+      resizeCanvas();
+      return;
+    }
+    if (resizeRafId !== null) return;
+    resizeRafId = requestAnimationFrame(() => {
+      resizeRafId = null;
+      resizeCanvas();
+    });
+  }
+
+  function handleBackgroundSuspend() {
+    clearInputState();
+    lastFrameTime = 0;
+    audio.suspend();
+    if (sim.state === STATES.PLAYING) {
+      setGameState(STATES.PAUSED);
+      announce('Simulation paused while page was hidden');
+    }
+  }
+
+  function handleVisibilityChange() {
+    if (typeof document !== 'undefined' && document.hidden) {
+      handleBackgroundSuspend();
+    } else {
+      lastFrameTime = 0;
+    }
+  }
 
   function bindEvents() {
     if (eventsBound) return;
     eventsBound = true;
     window.addEventListener('resize', resizeCanvas);
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', resizeCanvas);
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+      window.visualViewport.addEventListener('resize', scheduleResize);
     }
-    if (typeof ResizeObserver === 'function' && dom.container) {
-      const ro = new ResizeObserver(() => resizeCanvas());
-      ro.observe(dom.container);
+    if (typeof ResizeObserver === 'function' && dom.container && !resizeObserver) {
+      resizeObserver = new ResizeObserver(() => scheduleResize());
+      resizeObserver.observe(dom.container);
     }
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -3790,10 +3838,9 @@
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
     window.addEventListener('blur', clearInputState);
+    window.addEventListener('pagehide', handleBackgroundSuspend);
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-      document.addEventListener('visibilitychange', () => {
-        if (document.hidden) clearInputState();
-      });
+      document.addEventListener('visibilitychange', handleVisibilityChange);
     }
 
     dom.levelCards.forEach((card) => {
@@ -3915,11 +3962,17 @@
   let booted = false;
 
   function mainLoop(timestamp) {
+    if (typeof document !== 'undefined' && document.hidden) {
+      lastFrameTime = 0;
+      rafId = requestAnimationFrame(mainLoop);
+      return;
+    }
     const safeTs = Number.isFinite(timestamp) ? timestamp : 0;
     if (!lastFrameTime) lastFrameTime = safeTs;
     const rawDt = (safeTs - lastFrameTime) / 1000;
     lastFrameTime = safeTs;
-    const dt = Number.isFinite(rawDt) ? Math.min(0.05, Math.max(0, rawDt)) : 0;
+    // Clamp unusually large frames (e.g. background-tab throttling/sleep) so simulation cannot skip or lose
+    const dt = Number.isFinite(rawDt) && rawDt <= 0.25 ? Math.min(0.05, Math.max(0, rawDt)) : 0;
 
     update(dt);
     render();

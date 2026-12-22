@@ -154,6 +154,27 @@
     btnCompletionRestart: document.getElementById('btn-completion-restart'),
     btnCompletionMenu: document.getElementById('btn-completion-menu'),
     btnCompletionAwards: document.getElementById('btn-completion-awards'),
+    btnSettings: document.getElementById('btn-settings'),
+    btnPauseSettings: document.getElementById('btn-pause-settings'),
+    btnCompletionSettings: document.getElementById('btn-completion-settings'),
+    settingsPanel: document.getElementById('settings-panel'),
+    btnCloseSettings: document.getElementById('btn-close-settings'),
+    btnSettingsDone: document.getElementById('btn-settings-done'),
+    btnResetSettings: document.getElementById('btn-reset-settings'),
+    settingSoundEnabled: document.getElementById('setting-sound-enabled'),
+    settingMusicEnabled: document.getElementById('setting-music-enabled'),
+    settingMasterVolume: document.getElementById('setting-master-volume'),
+    settingMasterVolumeVal: document.getElementById('setting-master-volume-val'),
+    settingSfxVolume: document.getElementById('setting-sfx-volume'),
+    settingSfxVolumeVal: document.getElementById('setting-sfx-volume-val'),
+    settingVfxQuality: document.getElementById('setting-vfx-quality'),
+    settingScreenShake: document.getElementById('setting-screen-shake'),
+    settingAnimIntensity: document.getElementById('setting-anim-intensity'),
+    settingMotionNote: document.getElementById('setting-motion-note'),
+    settingHighContrast: document.getElementById('setting-high-contrast'),
+    settingLargeText: document.getElementById('setting-large-text'),
+    settingTouchAssist: document.getElementById('setting-touch-assist'),
+    settingKeyHints: document.getElementById('setting-key-hints'),
     toastStack: document.getElementById('achievement-toast-stack'),
     btnAchievements: document.getElementById('btn-achievements'),
     menuAwardsLabel: document.getElementById('menu-awards-label'),
@@ -256,6 +277,9 @@
       this.ctx = null;
       this.masterGain = null;
       this.enabled = true;
+      this.musicEnabled = true;
+      this.masterVolume = 1.0;
+      this.sfxVolume = 1.0;
       this.lastRawCtxTime = -1;
       this.simTimeAtCtxAnchor = 0;
       this.lastUiClick = -10;
@@ -323,7 +347,7 @@
         try {
           const master = this.ctx.createGain();
           if (master && master.gain && typeof master.connect === 'function') {
-            master.gain.setValueAtTime(this.enabled ? 1 : 0, this.ctx.currentTime || 0);
+            master.gain.setValueAtTime(this.enabled ? this.masterVolume : 0, this.ctx.currentTime || 0);
             master.connect(this.ctx.destination);
             this.masterGain = master;
           }
@@ -346,7 +370,7 @@
         if (!this.ctx) return;
         this.ensureMasterGain();
         if (this.masterGain && this.masterGain.gain) {
-          this.masterGain.gain.setValueAtTime(1, this.ctx.currentTime || 0);
+          this.masterGain.gain.setValueAtTime(this.enabled ? this.masterVolume : 0, this.ctx.currentTime || 0);
         }
         if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
           const res = this.ctx.resume();
@@ -368,8 +392,7 @@
       } catch (_) {}
     }
 
-    toggle() {
-      this.enabled = !this.enabled;
+    syncMuteControls() {
       if (dom.muteIcon) dom.muteIcon.textContent = this.enabled ? '♪ ON' : '♪ OFF';
       if (dom.btnMenuMute) dom.btnMenuMute.textContent = this.enabled ? 'SOUND: ON' : 'SOUND: OFF';
       const muteLabel = this.enabled ? 'Toggle sound, currently on' : 'Toggle sound, currently muted';
@@ -377,17 +400,62 @@
       setAriaAttr(dom.btnMute, 'aria-label', muteLabel);
       setAriaAttr(dom.btnMenuMute, 'aria-pressed', this.enabled);
       setAriaAttr(dom.btnMenuMute, 'aria-label', muteLabel);
-      announce(this.enabled ? 'Sound enabled' : 'Sound muted');
+      if (dom.settingSoundEnabled) dom.settingSoundEnabled.checked = this.enabled;
+    }
+
+    applyVolumeState() {
       try {
         if (this.masterGain && this.masterGain.gain && this.ctx) {
-          this.masterGain.gain.setValueAtTime(this.enabled ? 1 : 0, this.ctx.currentTime || 0);
+          this.masterGain.gain.setValueAtTime(this.enabled ? this.masterVolume : 0, this.ctx.currentTime || 0);
         }
       } catch (_) {}
+    }
+
+    setMasterVolume(norm) {
+      const clamped = Number.isFinite(norm) ? Math.max(0, Math.min(1, norm)) : 1;
+      this.masterVolume = clamped;
+      this.applyVolumeState();
+    }
+
+    setSfxVolume(norm) {
+      const clamped = Number.isFinite(norm) ? Math.max(0, Math.min(1, norm)) : 1;
+      this.sfxVolume = clamped;
+    }
+
+    setMusicEnabled(flag) {
+      this.musicEnabled = Boolean(flag);
+    }
+
+    setEnabled(flag, fromUser = false) {
+      const next = Boolean(flag);
+      if (this.enabled === next) return;
+      this.enabled = next;
+      this.syncMuteControls();
+      this.applyVolumeState();
+      if (this.enabled) {
+        if (fromUser) {
+          this.unlock();
+          this.playUiClick();
+        }
+      } else {
+        this.activeVoiceEnds.length = 0;
+      }
+    }
+
+    toggle() {
+      this.enabled = !this.enabled;
+      this.syncMuteControls();
+      announce(this.enabled ? 'Sound enabled' : 'Sound muted');
+      this.applyVolumeState();
       if (this.enabled) {
         this.unlock();
         this.playUiClick();
       } else {
         this.activeVoiceEnds.length = 0;
+      }
+      if (typeof settingsStore === 'object' && settingsStore) {
+        settingsStore.soundEnabled = this.enabled;
+        if (typeof saveSettingsStore === 'function') saveSettingsStore();
       }
     }
 
@@ -400,9 +468,16 @@
       attack = 0,
       duration = 0.1,
       stopPad = 0.02,
-      delay = 0
+      delay = 0,
+      channel = 'sfx'
     }) {
       if (!this.isReady()) return false;
+      if (channel === 'music') {
+        if (!this.musicEnabled) return false;
+      } else if (this.sfxVolume <= 0.001) {
+        return false;
+      }
+      const scaledPeakGain = channel === 'music' ? peakGain : Math.max(0.0009, peakGain * this.sfxVolume);
       const clockNow = this.getClock();
       this.pruneVoices(clockNow);
       if (this.activeVoiceEnds.length >= this.maxVoices) return false;
@@ -426,9 +501,9 @@
 
         if (attack > 0) {
           gain.gain.setValueAtTime(0.001, audioNow);
-          gain.gain.exponentialRampToValueAtTime(peakGain, audioNow + attack);
+          gain.gain.exponentialRampToValueAtTime(scaledPeakGain, audioNow + attack);
         } else {
-          gain.gain.setValueAtTime(peakGain, audioNow);
+          gain.gain.setValueAtTime(scaledPeakGain, audioNow);
         }
         gain.gain.exponentialRampToValueAtTime(0.0008, audioNow + duration);
 
@@ -626,6 +701,32 @@
         });
       });
     }
+
+    playAmbientPadNote(stepIndex = 0) {
+      if (!this.musicEnabled || !this.isReady()) return;
+      const roots = [130.81, 146.83, 164.81, 196.0];
+      const fifths = [196.0, 220.0, 246.94, 293.66];
+      const idx = Math.abs(Math.floor(stepIndex)) % roots.length;
+      this.triggerTone({
+        type: 'sine',
+        freq: roots[idx],
+        peakGain: 0.018,
+        attack: 0.35,
+        duration: 2.2,
+        stopPad: 0.1,
+        channel: 'music'
+      });
+      this.triggerTone({
+        type: 'sine',
+        freq: fifths[idx],
+        peakGain: 0.012,
+        attack: 0.45,
+        duration: 2.1,
+        stopPad: 0.1,
+        delay: 0.18,
+        channel: 'music'
+      });
+    }
   }
 
   const audio = new AcousticSynth();
@@ -649,6 +750,9 @@
     sessionEnded: false,
     lastStabilityPenaltyCause: '',
     pausedByInstructions: false,
+    pausedBySettings: false,
+    musicClock: 0,
+    musicStep: 0,
 
     // Entities
     nodes: [],
@@ -720,6 +824,7 @@
       prefersReducedMotion = Boolean(mql && mql.matches);
       const onMotionChange = (ev) => {
         prefersReducedMotion = Boolean(ev && ev.matches);
+        if (typeof applySettings === 'function') applySettings(false);
       };
       if (mql && typeof mql.addEventListener === 'function') {
         mql.addEventListener('change', onMotionChange);
@@ -727,6 +832,150 @@
         mql.addListener(onMotionChange);
       }
     } catch (_) {}
+  }
+
+  const SETTINGS_KEY = 'marimba_thermopile_settings_v1';
+  const DEFAULT_SETTINGS = Object.freeze({
+    soundEnabled: true,
+    musicEnabled: true,
+    masterVolume: 100,
+    sfxVolume: 100,
+    vfxQuality: 'high',
+    screenShake: true,
+    animIntensity: 'full',
+    highContrast: false,
+    largeText: false,
+    touchAssist: false,
+    showKeyHints: true
+  });
+
+  function createDefaultSettings() {
+    return {
+      soundEnabled: DEFAULT_SETTINGS.soundEnabled,
+      musicEnabled: DEFAULT_SETTINGS.musicEnabled,
+      masterVolume: DEFAULT_SETTINGS.masterVolume,
+      sfxVolume: DEFAULT_SETTINGS.sfxVolume,
+      vfxQuality: DEFAULT_SETTINGS.vfxQuality,
+      screenShake: DEFAULT_SETTINGS.screenShake,
+      animIntensity: DEFAULT_SETTINGS.animIntensity,
+      highContrast: DEFAULT_SETTINGS.highContrast,
+      largeText: DEFAULT_SETTINGS.largeText,
+      touchAssist: DEFAULT_SETTINGS.touchAssist,
+      showKeyHints: DEFAULT_SETTINGS.showKeyHints
+    };
+  }
+
+  let settingsStore = createDefaultSettings();
+
+  function normalizeVolumePct(val, fallback = 100) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(100, Math.round(n)));
+  }
+
+  function isReducedMotionEffective() {
+    return Boolean(prefersReducedMotion || settingsStore.animIntensity === 'minimal');
+  }
+
+  function getAnimScale() {
+    if (prefersReducedMotion || settingsStore.animIntensity === 'minimal') return 0;
+    return settingsStore.animIntensity === 'subtle' ? 0.5 : 1;
+  }
+
+  function getVfxLevel() {
+    if (settingsStore.vfxQuality === 'low') return 0;
+    if (settingsStore.vfxQuality === 'balanced') return 1;
+    return 2;
+  }
+
+  function syncContainerAccessibilityClasses() {
+    if (!dom.container || !dom.container.classList) return;
+    dom.container.classList.toggle('high-contrast', Boolean(settingsStore.highContrast));
+    dom.container.classList.toggle('large-ui-text', Boolean(settingsStore.largeText));
+    dom.container.classList.toggle('touch-assist-ui', Boolean(settingsStore.touchAssist));
+    dom.container.classList.toggle('reduced-motion', isReducedMotionEffective());
+  }
+
+  function loadSettingsStore() {
+    const next = createDefaultSettings();
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(SETTINGS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            if (typeof parsed.soundEnabled === 'boolean') next.soundEnabled = parsed.soundEnabled;
+            if (typeof parsed.musicEnabled === 'boolean') next.musicEnabled = parsed.musicEnabled;
+            next.masterVolume = normalizeVolumePct(parsed.masterVolume, DEFAULT_SETTINGS.masterVolume);
+            next.sfxVolume = normalizeVolumePct(parsed.sfxVolume, DEFAULT_SETTINGS.sfxVolume);
+            if (parsed.vfxQuality === 'high' || parsed.vfxQuality === 'balanced' || parsed.vfxQuality === 'low') {
+              next.vfxQuality = parsed.vfxQuality;
+            }
+            if (typeof parsed.screenShake === 'boolean') next.screenShake = parsed.screenShake;
+            if (parsed.animIntensity === 'full' || parsed.animIntensity === 'subtle' || parsed.animIntensity === 'minimal') {
+              next.animIntensity = parsed.animIntensity;
+            }
+            if (typeof parsed.highContrast === 'boolean') next.highContrast = parsed.highContrast;
+            if (typeof parsed.largeText === 'boolean') next.largeText = parsed.largeText;
+            if (typeof parsed.touchAssist === 'boolean') next.touchAssist = parsed.touchAssist;
+            if (typeof parsed.showKeyHints === 'boolean') next.showKeyHints = parsed.showKeyHints;
+          }
+        }
+      } catch (_) {}
+    }
+    settingsStore = next;
+  }
+
+  function saveSettingsStore() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settingsStore));
+    } catch (_) {}
+  }
+
+  function updateSettingsUI() {
+    if (dom.settingSoundEnabled) dom.settingSoundEnabled.checked = Boolean(settingsStore.soundEnabled);
+    if (dom.settingMusicEnabled) dom.settingMusicEnabled.checked = Boolean(settingsStore.musicEnabled);
+    if (dom.settingMasterVolume) dom.settingMasterVolume.value = String(settingsStore.masterVolume);
+    if (dom.settingMasterVolumeVal) dom.settingMasterVolumeVal.textContent = `${settingsStore.masterVolume}%`;
+    if (dom.settingSfxVolume) dom.settingSfxVolume.value = String(settingsStore.sfxVolume);
+    if (dom.settingSfxVolumeVal) dom.settingSfxVolumeVal.textContent = `${settingsStore.sfxVolume}%`;
+    if (dom.settingVfxQuality) dom.settingVfxQuality.value = settingsStore.vfxQuality;
+    if (dom.settingScreenShake) dom.settingScreenShake.checked = Boolean(settingsStore.screenShake);
+    if (dom.settingAnimIntensity) dom.settingAnimIntensity.value = settingsStore.animIntensity;
+    if (dom.settingMotionNote) dom.settingMotionNote.classList.toggle('hidden', !prefersReducedMotion);
+    if (dom.settingHighContrast) dom.settingHighContrast.checked = Boolean(settingsStore.highContrast);
+    if (dom.settingLargeText) dom.settingLargeText.checked = Boolean(settingsStore.largeText);
+    if (dom.settingTouchAssist) dom.settingTouchAssist.checked = Boolean(settingsStore.touchAssist);
+    if (dom.settingKeyHints) dom.settingKeyHints.checked = Boolean(settingsStore.showKeyHints);
+  }
+
+  function applySettings(persist = true) {
+    audio.setMasterVolume(settingsStore.masterVolume / 100);
+    audio.setSfxVolume(settingsStore.sfxVolume / 100);
+    audio.setMusicEnabled(settingsStore.musicEnabled);
+    audio.setEnabled(settingsStore.soundEnabled, false);
+    audio.syncMuteControls();
+    syncContainerAccessibilityClasses();
+    if (dom.hudFooter) {
+      dom.hudFooter.classList.toggle('hidden', sim.state !== STATES.PLAYING || !settingsStore.showKeyHints);
+    }
+    if (isReducedMotionEffective() || !settingsStore.screenShake) {
+      sim.cameraShake = 0;
+    }
+    const limits = getParticleLimits();
+    if (sim.embers.length > limits.embers) sim.embers.length = limits.embers;
+    if (sim.energyStreams.length > limits.streams) sim.energyStreams.length = limits.streams;
+    if (sim.sparks.length > limits.sparks) sim.sparks.length = limits.sparks;
+    updateSettingsUI();
+    resizeCanvas();
+    if (persist) saveSettingsStore();
+  }
+
+  function resetSettingsToDefault() {
+    settingsStore = createDefaultSettings();
+    applySettings(true);
+    announce('Settings restored to defaults');
   }
 
   const MAX_POOL_PER_TYPE = 96;
@@ -737,11 +986,15 @@
   };
 
   function getParticleLimits() {
-    if (prefersReducedMotion) {
+    if (isReducedMotionEffective()) {
       return { embers: 16, streams: 28, sparks: 22 };
     }
+    const vfx = getVfxLevel();
+    if (vfx === 0) {
+      return { embers: 14, streams: 22, sparks: 18 };
+    }
     const isCompact = sim.view.cssW <= 900 || sim.view.cssH <= 540;
-    if (isCompact) {
+    if (vfx === 1 || isCompact) {
       return { embers: 32, streams: 48, sparks: 44 };
     }
     return { embers: 54, streams: 80, sparks: 72 };
@@ -1268,7 +1521,7 @@
           sim.doorPulse = Math.max(sim.doorPulse, 0.9);
           const focal = getNodeById(sim.selectedNodeId) || sim.nodes[0];
           if (focal) {
-            const burst = prefersReducedMotion ? 3 : 8;
+            const burst = isReducedMotionEffective() ? 3 : 8;
             for (let k = 0; k < burst; k++) {
               spawnSpark(focal.x, focal.y, def.tier === 'special' ? '#85ebff' : '#ffe484');
             }
@@ -1625,6 +1878,9 @@
     sim.sessionEnded = false;
     sim.lastStabilityPenaltyCause = '';
     sim.pausedByInstructions = false;
+    sim.pausedBySettings = false;
+    sim.musicClock = 0;
+    sim.musicStep = 0;
     sim.draggingNodeId = null;
     sim.activePointerId = null;
     sim.hoveredNodeId = null;
@@ -1821,18 +2077,19 @@
   let lastFocusBeforeModal = null;
 
   function triggerStateCurtain() {
-    if (prefersReducedMotion || !dom.stateCurtain) return;
+    if (isReducedMotionEffective() || !dom.stateCurtain) return;
     dom.stateCurtain.classList.add('active');
-    sim.curtainTimer = 0.28;
+    sim.curtainTimer = 0.28 * Math.max(0.5, getAnimScale());
   }
 
   function startIntroSequence() {
-    if (prefersReducedMotion || !dom.introSequence) {
+    if (isReducedMotionEffective() || !dom.introSequence) {
       skipIntroSequence();
       return;
     }
+    const animScale = getAnimScale();
     sim.introTimer = 1.85;
-    sim.cameraZoom = 1.045;
+    sim.cameraZoom = 1 + 0.045 * animScale;
     dom.introSequence.classList.remove('hidden');
     setAriaAttr(dom.introSequence, 'aria-hidden', false);
   }
@@ -1863,9 +2120,14 @@
     }
     if (nextState === STATES.MENU || nextState === STATES.WIN || nextState === STATES.LOSE) {
       sim.pausedByInstructions = false;
+      sim.pausedBySettings = false;
       if (dom.instructionsPanel) {
         dom.instructionsPanel.classList.add('hidden');
         setAriaAttr(dom.instructionsPanel, 'aria-hidden', true);
+      }
+      if (dom.settingsPanel && nextState === STATES.MENU && sim.state !== STATES.MENU) {
+        dom.settingsPanel.classList.add('hidden');
+        setAriaAttr(dom.settingsPanel, 'aria-hidden', true);
       }
     }
     if (nextState === STATES.PLAYING && dom.achievementsPanel) {
@@ -1876,6 +2138,10 @@
       dom.analyticsPanel.classList.add('hidden');
       setAriaAttr(dom.analyticsPanel, 'aria-hidden', true);
     }
+    if (nextState === STATES.PLAYING && dom.settingsPanel) {
+      dom.settingsPanel.classList.add('hidden');
+      setAriaAttr(dom.settingsPanel, 'aria-hidden', true);
+    }
 
     const prevState = sim.state;
     sim.state = nextState;
@@ -1883,8 +2149,10 @@
       triggerStateCurtain();
     }
 
-    if (dom.container) {
-      dom.container.className = `state-${nextState.toLowerCase()}`;
+    if (dom.container && dom.container.classList) {
+      dom.container.classList.remove('state-menu', 'state-playing', 'state-paused', 'state-win', 'state-lose');
+      dom.container.classList.add(`state-${nextState.toLowerCase()}`);
+      syncContainerAccessibilityClasses();
     }
     if (dom.mainMenu) {
       dom.mainMenu.classList.toggle('hidden', nextState !== STATES.MENU);
@@ -1895,9 +2163,11 @@
       setAriaAttr(dom.hud, 'aria-hidden', nextState === STATES.MENU);
     }
     if (dom.nodeStrip) dom.nodeStrip.classList.toggle('hidden', nextState !== STATES.PLAYING);
-    if (dom.hudFooter) dom.hudFooter.classList.toggle('hidden', nextState !== STATES.PLAYING);
+    if (dom.hudFooter) {
+      dom.hudFooter.classList.toggle('hidden', nextState !== STATES.PLAYING || !settingsStore.showKeyHints);
+    }
     if (dom.pauseOverlay) {
-      const pauseHidden = nextState !== STATES.PAUSED || sim.pausedByInstructions;
+      const pauseHidden = nextState !== STATES.PAUSED || sim.pausedByInstructions || sim.pausedBySettings;
       dom.pauseOverlay.classList.toggle('hidden', pauseHidden);
       setAriaAttr(dom.pauseOverlay, 'aria-hidden', pauseHidden);
       if (!pauseHidden && prevState === STATES.PLAYING) {
@@ -1920,7 +2190,7 @@
       dom.completionCard.classList.remove('defeat-theme');
     }
 
-    if (nextState === STATES.PAUSED && !sim.pausedByInstructions) {
+    if (nextState === STATES.PAUSED && !sim.pausedByInstructions && !sim.pausedBySettings) {
       announce('Simulation paused');
     } else if (nextState === STATES.PLAYING && prevState === STATES.PAUSED) {
       announce('Simulation resumed');
@@ -1947,6 +2217,10 @@
       dom.analyticsPanel.classList.add('hidden');
       setAriaAttr(dom.analyticsPanel, 'aria-hidden', true);
     }
+    if (dom.settingsPanel) {
+      dom.settingsPanel.classList.add('hidden');
+      setAriaAttr(dom.settingsPanel, 'aria-hidden', true);
+    }
     skipIntroSequence();
     loadLevel(levelIdx);
     const lvlKey = String(Number(sim.level.code));
@@ -1957,7 +2231,7 @@
     saveStatsStore();
     updateAnalyticsUI();
     setGameState(STATES.PLAYING);
-    sim.levelBannerTimer = prefersReducedMotion ? 0 : 1.6;
+    sim.levelBannerTimer = isReducedMotionEffective() ? 0 : 1.6;
     sim.cameraZoom = 1;
     announce(`Level ${sim.level.code} ${sim.level.name} started. Target ${sim.level.energyTarget} TH.`);
     audio.playMarimba(0, sim.level.railCount, 0.12, 0);
@@ -1995,6 +2269,42 @@
       sim.pausedByInstructions = false;
     }
     announce('Instructions closed');
+    if (lastFocusBeforeModal) {
+      safeFocus(lastFocusBeforeModal);
+      lastFocusBeforeModal = null;
+    }
+  }
+
+  function openSettingsModal(fromGameplay = false) {
+    skipIntroSequence();
+    lastFocusBeforeModal = typeof document !== 'undefined' ? document.activeElement : null;
+    if (fromGameplay && sim.state === STATES.PLAYING) {
+      sim.pausedBySettings = true;
+      setGameState(STATES.PAUSED);
+    } else {
+      sim.pausedBySettings = false;
+    }
+    updateSettingsUI();
+    if (dom.settingsPanel) {
+      dom.settingsPanel.classList.remove('hidden');
+      setAriaAttr(dom.settingsPanel, 'aria-hidden', false);
+      safeFocus(dom.btnCloseSettings);
+      announce('Settings and accessibility menu opened');
+    }
+  }
+
+  function closeSettingsModal() {
+    if (dom.settingsPanel) {
+      dom.settingsPanel.classList.add('hidden');
+      setAriaAttr(dom.settingsPanel, 'aria-hidden', true);
+    }
+    if (sim.pausedBySettings && sim.state === STATES.PAUSED) {
+      sim.pausedBySettings = false;
+      setGameState(STATES.PLAYING);
+    } else {
+      sim.pausedBySettings = false;
+    }
+    announce('Settings closed');
     if (lastFocusBeforeModal) {
       safeFocus(lastFocusBeforeModal);
       lastFocusBeforeModal = null;
@@ -2046,7 +2356,8 @@
     if (dom.completionSeal) {
       dom.completionSeal.textContent = won ? '★' : '✕';
     }
-    sim.cameraShake = prefersReducedMotion ? 0 : (won ? 0.55 : 0.9);
+    const shakeFactor = settingsStore.screenShake ? getAnimScale() : 0;
+    sim.cameraShake = (won ? 0.55 : 0.9) * shakeFactor;
     sim.doorCelebrationTimer = 0;
     sim.defeatAnimTimer = 0;
 
@@ -2082,7 +2393,7 @@
       if (dom.btnNextLevel) dom.btnNextLevel.classList.add('hidden');
       announce(`Thermopile collapse. ${reasonText}`);
       safeFocus(dom.btnCompletionRestart);
-      const burstLimit = prefersReducedMotion ? 4 : 10;
+      const burstLimit = isReducedMotionEffective() ? 4 : 10;
       let emitted = 0;
       for (let i = 0; i < sim.nodes.length && emitted < burstLimit; i++) {
         const n = sim.nodes[i];
@@ -2457,7 +2768,9 @@
 
   function emitShortConflictFeedback(railIndex) {
     audio.playShortWarning();
-    if (!prefersReducedMotion) sim.cameraShake = Math.max(sim.cameraShake, 0.42);
+    if (settingsStore.screenShake && !isReducedMotionEffective()) {
+      sim.cameraShake = Math.max(sim.cameraShake, 0.42 * getAnimScale());
+    }
     const rail = sim.rails[railIndex];
     if (!rail) return;
     rail.resonanceFlash = 1.0;
@@ -2570,7 +2883,7 @@
     sim.cameraShake = Math.max(0, sim.cameraShake - dt * 4.5);
 
     // Ambient dust drifts gently outside pause stasis & rises slightly faster in active ember thermal currents
-    const thermalDraftBoost = prefersReducedMotion ? 1.0 : 1.38;
+    const thermalDraftBoost = isReducedMotionEffective() ? 1.0 : 1.38;
     for (let i = 0; i < sim.ambientDust.length; i++) {
       const d = sim.ambientDust[i];
       let vyMult = 1.0;
@@ -2594,9 +2907,10 @@
     updateParticles(dt);
 
     if (sim.state === STATES.MENU) {
+      const animScale = getAnimScale();
       if (sim.introTimer > 0) {
         sim.introTimer = Math.max(0, sim.introTimer - dt);
-        sim.cameraZoom = 1 + (sim.introTimer / 1.85) * 0.045;
+        sim.cameraZoom = 1 + (sim.introTimer / 1.85) * 0.045 * animScale;
         if (sim.introTimer <= 0) {
           skipIntroSequence();
         }
@@ -2617,8 +2931,9 @@
     if (sim.state === STATES.WIN) {
       sim.doorOpenProgress = Math.min(1, sim.doorOpenProgress + dt * 1.45);
       sim.doorCelebrationTimer += dt;
-      if (!prefersReducedMotion) {
-        sim.cameraZoom += (1.028 - sim.cameraZoom) * Math.min(1, dt * 3.5);
+      if (!isReducedMotionEffective()) {
+        const zoomTarget = 1 + 0.028 * getAnimScale();
+        sim.cameraZoom += (zoomTarget - sim.cameraZoom) * Math.min(1, dt * 3.5);
         if (sim.doorCelebrationTimer < 1.35 && Math.random() < 0.42) {
           spawnSpark(
             STAGE.doorX + STAGE.doorW * 0.5 + (Math.random() - 0.5) * 44,
@@ -2632,8 +2947,9 @@
 
     if (sim.state === STATES.LOSE) {
       sim.defeatAnimTimer = Math.min(1, sim.defeatAnimTimer + dt * 1.8);
-      if (!prefersReducedMotion) {
-        sim.cameraZoom += (0.985 - sim.cameraZoom) * Math.min(1, dt * 3.2);
+      if (!isReducedMotionEffective()) {
+        const zoomTarget = 1 - 0.015 * getAnimScale();
+        sim.cameraZoom += (zoomTarget - sim.cameraZoom) * Math.min(1, dt * 3.2);
       }
       return;
     }
@@ -2648,6 +2964,14 @@
     }
 
     sim.elapsedPlayTime += dt;
+    if (settingsStore.musicEnabled) {
+      sim.musicClock += dt;
+      if (sim.musicClock >= 3.8) {
+        sim.musicClock -= 3.8;
+        audio.playAmbientPadNote(sim.musicStep);
+        sim.musicStep = (sim.musicStep + 1) % 4;
+      }
+    }
     const cfg = sim.level;
 
     // 1. Update Cooling Ember Hearths (finite clamped availableHeat + optional drift)
@@ -2714,8 +3038,10 @@
       const nextPhase = norm < 0.48 ? 'TELEGRAPH' : (norm < 0.84 ? 'CLAMPED' : 'RELEASE');
       if (nextPhase === 'CLAMPED' && sim.dampenerPhaseState !== 'CLAMPED') {
         audio.playDampenerClamp();
-        if (!prefersReducedMotion) sim.cameraShake = Math.max(sim.cameraShake, 0.45);
-        const burstPerNode = prefersReducedMotion ? 2 : 6;
+        if (settingsStore.screenShake && !isReducedMotionEffective()) {
+          sim.cameraShake = Math.max(sim.cameraShake, 0.45 * getAnimScale());
+        }
+        const burstPerNode = isReducedMotionEffective() ? 2 : (getVfxLevel() === 0 ? 2 : 6);
         let hitAnyThisClamp = false;
         for (const n of sim.nodes) {
           if (sim.draggingNodeId === n.id) continue;
@@ -3006,7 +3332,7 @@
   }
 
   function updateParticles(dt) {
-    const wobbleAmp = prefersReducedMotion ? 5 : 14;
+    const wobbleAmp = isReducedMotionEffective() ? 5 : 14 * getAnimScale();
     for (let i = sim.embers.length - 1; i >= 0; i--) {
       const e = sim.embers[i];
       e.y += e.vy * dt;
@@ -3025,7 +3351,7 @@
       p.x += p.vx * dt;
       const span = Math.max(1, p.targetX - p.startX);
       const progress = Math.max(0, Math.min(1, (p.x - p.startX) / span));
-      const amp = prefersReducedMotion ? 0 : (p.synergy ? 6.5 : 3.2);
+      const amp = isReducedMotionEffective() ? 0 : (p.synergy ? 6.5 : 3.2) * getAnimScale();
       p.y = p.baseY + Math.sin(progress * Math.PI * 2 + p.phase) * amp * Math.sin(progress * Math.PI);
       if (p.x >= p.targetX) {
         sim.doorPulse = 1.0;
@@ -3405,7 +3731,9 @@
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
 
-    const shakeMag = prefersReducedMotion ? 0 : Math.min(4, sim.cameraShake * 3.8);
+    const shakeMag = (settingsStore.screenShake && !isReducedMotionEffective())
+      ? Math.min(4, sim.cameraShake * 3.8 * getAnimScale())
+      : 0;
     if (shakeMag > 0.05) {
       ctx.translate(
         Math.sin(sim.time * 58) * shakeMag,
@@ -3461,7 +3789,8 @@
       totalIntensity += sim.state === STATES.MENU ? 0.72 : sim.hearths[i].intensity;
     }
     const avgHeat = sim.hearths.length > 0 ? Math.min(1, totalIntensity / sim.hearths.length) : 0;
-    const ambientPulse = prefersReducedMotion ? 1.0 : (0.9 + 0.1 * Math.sin(sim.time * 1.8));
+    const ambientPulse = isReducedMotionEffective() ? 1.0 : (0.9 + 0.1 * getAnimScale() * Math.sin(sim.time * 1.8));
+    const vfx = getVfxLevel();
     let anyShort = false;
     let synergyCount = 0;
     for (let i = 0; i < sim.rails.length; i++) {
@@ -3470,8 +3799,8 @@
     }
 
     ctx.save();
-    if (renderCache.emberGlowSprite && avgHeat > 0.03) {
-      ctx.globalAlpha = Math.min(0.42, avgHeat * 0.34 * ambientPulse);
+    if (vfx >= 1 && renderCache.emberGlowSprite && avgHeat > 0.03) {
+      ctx.globalAlpha = Math.min(0.42, avgHeat * (vfx === 2 ? 0.34 : 0.22) * ambientPulse);
       for (let i = 0; i < sim.hearths.length; i++) {
         const h = sim.hearths[i];
         const hi = sim.state === STATES.MENU ? 0.7 : h.intensity;
@@ -3482,15 +3811,15 @@
     }
 
     // Golden synergy & door-activation bounce lighting
-    if (renderCache.goldGlowSprite && (synergyCount > 0 || energyRatio > 0.15 || sim.doorPulse > 0.05)) {
-      const synergyBoost = Math.min(0.32, synergyCount * 0.1 + energyRatio * 0.22 + sim.doorPulse * 0.15);
+    if (vfx >= 1 && renderCache.goldGlowSprite && (synergyCount > 0 || energyRatio > 0.15 || sim.doorPulse > 0.05)) {
+      const synergyBoost = Math.min(0.32, synergyCount * 0.1 + energyRatio * 0.22 + sim.doorPulse * 0.15) * (vfx === 2 ? 1 : 0.65);
       ctx.globalAlpha = synergyBoost;
       ctx.drawImage(renderCache.goldGlowSprite, STAGE.doorX - 180, busMidY - 210, 340, 420);
     }
 
     // Gameplay-responsive perimeter warning glow during rail shorts or dampener clamp strikes
     if (sim.state === STATES.PLAYING && anyShort) {
-      const warnAlpha = prefersReducedMotion ? 0.14 : (0.1 + 0.08 * Math.sin(sim.time * 12));
+      const warnAlpha = isReducedMotionEffective() ? 0.14 : (0.1 + 0.08 * Math.sin(sim.time * 12));
       ctx.globalAlpha = 1;
       ctx.fillStyle = `rgba(255, 58, 42, ${warnAlpha})`;
       ctx.fillRect(STAGE.left - 30, topBound, 24, botBound - topBound);
@@ -3533,13 +3862,14 @@
       ctx.fill();
     }
 
-    // Floating ambient golden motes (capped on compact screens to keep mobile fill-rate lean)
+    // Floating ambient golden motes (scaled by visual quality setting & compact viewports)
+    const vfxDustCap = vfx === 0 ? 10 : (vfx === 1 ? 22 : sim.ambientDust.length);
     const maxDust = (sim.view.cssW <= 900 || sim.view.cssH <= 540)
-      ? Math.min(24, sim.ambientDust.length)
-      : sim.ambientDust.length;
+      ? Math.min(20, vfxDustCap)
+      : Math.min(vfxDustCap, sim.ambientDust.length);
     for (let i = 0; i < maxDust; i++) {
       const d = sim.ambientDust[i];
-      const twinkle = prefersReducedMotion ? 0.85 : (0.62 + 0.38 * Math.sin(sim.time * 2.4 + d.phase));
+      const twinkle = isReducedMotionEffective() ? 0.85 : (0.62 + 0.38 * Math.sin(sim.time * 2.4 + d.phase));
       const a = Math.max(0.05, Math.min(0.85, d.alpha * twinkle));
       ctx.fillStyle = `rgba(255, 214, 142, ${a})`;
       ctx.beginPath();
@@ -3602,7 +3932,8 @@
 
         // Lightweight rising thermal distortion shimmer ribbons + convection haze arcs
         const isCompact = sim.view.cssW <= 900 || sim.view.cssH <= 540;
-        const ribbonCount = prefersReducedMotion ? 1 : (isCompact ? 2 : 3);
+        const vfxLevel = getVfxLevel();
+        const ribbonCount = vfxLevel === 0 ? 1 : (isReducedMotionEffective() ? 1 : (vfxLevel === 1 || isCompact ? 2 : 3));
         for (let r = 0; r < ribbonCount; r++) {
           const offsetX = (r - 1) * 0.22 * h.widthPx;
           ctx.strokeStyle = r === 1
@@ -3621,8 +3952,8 @@
           ctx.stroke();
         }
 
-        if (!prefersReducedMotion) {
-          const shimmerBands = isCompact ? 1 : 2;
+        if (vfxLevel >= 1 && !isReducedMotionEffective()) {
+          const shimmerBands = (vfxLevel === 1 || isCompact) ? 1 : 2;
           ctx.lineWidth = 1.1;
           for (let b = 0; b < shimmerBands; b++) {
             const risePhase = (sim.time * 0.75 + h.phase + b * 0.5) % 1;
@@ -3830,7 +4161,7 @@
       const w = STAGE.right - STAGE.left;
 
       if (rail.shorted) {
-        const pulse = prefersReducedMotion ? 0.3 : (0.25 + 0.2 * Math.sin(sim.time * 16));
+        const pulse = isReducedMotionEffective() ? 0.3 : (0.25 + 0.2 * Math.sin(sim.time * 16));
         ctx.fillStyle = `rgba(255, 58, 48, ${pulse})`;
         ctx.fillRect(STAGE.left, y - 18, w, 36);
       } else if (rail.synergy) {
@@ -3884,7 +4215,7 @@
       }
 
       // Specular resonance glint sweep on active synergy or fresh node drop
-      if ((rail.synergy || rail.resonanceFlash > 0.04) && !rail.shorted && !prefersReducedMotion) {
+      if ((rail.synergy || rail.resonanceFlash > 0.04) && !rail.shorted && !isReducedMotionEffective()) {
         const sweepW = 90;
         const sweepX = STAGE.left + ((sim.time * 240 + rail.index * 130) % Math.max(100, w - sweepW));
         const sweepAlpha = rail.resonanceFlash > 0.04 ? Math.min(0.42, rail.resonanceFlash * 0.38) : 0.16;
@@ -3917,8 +4248,8 @@
         ctx.fill();
 
         if (cfg.railCount === 1 && sim.state === STATES.PLAYING) {
-          ctx.fillStyle = 'rgba(183, 166, 149, 0.55)';
-          ctx.font = '600 10px Consolas, monospace';
+          ctx.fillStyle = settingsStore.highContrast ? '#fff4d6' : 'rgba(183, 166, 149, 0.55)';
+          ctx.font = settingsStore.highContrast ? '700 11px Consolas, monospace' : '600 10px Consolas, monospace';
           ctx.textAlign = 'center';
           ctx.fillText(`P${c + 1}`, cx, y + 20);
         }
@@ -4102,7 +4433,7 @@
         ctx.fill();
       }
 
-      if (node.selectPulse > 0.02 && !prefersReducedMotion) {
+      if (node.selectPulse > 0.02 && !isReducedMotionEffective()) {
         const rippleR = r + 6 + (1 - node.selectPulse) * 20;
         ctx.strokeStyle = isPos
           ? `rgba(255, 224, 130, ${node.selectPulse * 0.85})`
@@ -4123,7 +4454,7 @@
       }
 
       if (isSelected) {
-        const ringPulse = prefersReducedMotion ? 1 : (1 + 0.06 * Math.sin(sim.time * 5));
+        const ringPulse = isReducedMotionEffective() ? 1 : (1 + 0.06 * getAnimScale() * Math.sin(sim.time * 5));
         ctx.strokeStyle = 'rgba(255, 232, 160, 0.95)';
         ctx.lineWidth = 2.2;
         ctx.setLineDash([6, 4]);
@@ -4267,15 +4598,17 @@
           const pillY = placeAbove ? node.y - r - 40 : node.y + r + 10;
           const pillCenterX = pillX + pillW * 0.5;
 
-          ctx.fillStyle = 'rgba(15, 11, 14, 0.92)';
+          ctx.fillStyle = settingsStore.highContrast ? 'rgba(6, 4, 8, 0.98)' : 'rgba(15, 11, 14, 0.92)';
           ctx.strokeStyle = node.shorted
-            ? 'rgba(255, 92, 74, 0.9)'
+            ? 'rgba(255, 92, 74, 0.95)'
             : node.dampened
-              ? 'rgba(196, 140, 255, 0.9)'
+              ? 'rgba(196, 140, 255, 0.95)'
               : isSelected
-                ? 'rgba(255, 209, 102, 0.8)'
-                : 'rgba(205, 133, 63, 0.42)';
-          ctx.lineWidth = 1;
+                ? 'rgba(255, 224, 130, 0.95)'
+                : settingsStore.highContrast
+                  ? 'rgba(255, 209, 102, 0.72)'
+                  : 'rgba(205, 133, 63, 0.42)';
+          ctx.lineWidth = settingsStore.highContrast ? 1.6 : 1;
           roundRect(ctx, pillX, pillY, pillW, pillH, 6);
           ctx.fill();
           ctx.stroke();
@@ -4362,7 +4695,7 @@
       const y = d.y;
 
       if (d.state === 'TELEGRAPH') {
-        const blink = prefersReducedMotion ? 0.45 : (0.35 + 0.35 * Math.sin(sim.time * 18));
+        const blink = isReducedMotionEffective() ? 0.45 : (0.35 + 0.35 * Math.sin(sim.time * 18));
         ctx.strokeStyle = `rgba(255, 136, 92, ${blink + 0.28})`;
         ctx.lineWidth = 2;
         ctx.setLineDash([6, 4]);
@@ -4848,12 +5181,14 @@
   // --------------------------------------------------------------------------
   function findNodeAt(wx, wy, isTouch = false) {
     const scale = sim.view.scale > 0 ? sim.view.scale : 1;
-    const minTouchWorldR = isTouch ? Math.min(52, 22 / scale) : 0;
+    const assist = Boolean(settingsStore.touchAssist);
+    const minTouchWorldR = isTouch ? Math.min(assist ? 68 : 52, (assist ? 34 : 22) / scale) : 0;
+    const basePad = assist ? 18 : 10;
     let bestNode = null;
     let bestDistSq = Infinity;
     for (let i = 0; i < sim.nodes.length; i++) {
       const n = sim.nodes[i];
-      const hitR = Math.max(n.radius + 10, minTouchWorldR);
+      const hitR = Math.max(n.radius + basePad, minTouchWorldR);
       const dx = wx - n.x;
       const dy = wy - n.y;
       const dSq = dx * dx + dy * dy;
@@ -4947,8 +5282,9 @@
     }
 
     const railY0 = getRailY(0, sim.level.railCount);
-    const bandPadSingle = isTouch ? 64 : 56;
-    const bandPadMulti = isTouch ? 52 : 36;
+    const assist = Boolean(settingsStore.touchAssist);
+    const bandPadSingle = isTouch ? (assist ? 92 : 64) : (assist ? 74 : 56);
+    const bandPadMulti = isTouch ? (assist ? 72 : 52) : (assist ? 48 : 36);
     const inRailYBand = sim.level.railCount === 1
       ? Math.abs(pt.y - railY0) <= bandPadSingle
       : pt.y >= STAGE.top - bandPadMulti && pt.y <= STAGE.bottom + bandPadMulti;
@@ -5052,6 +5388,15 @@
       return;
     }
 
+    const settingsOpen = dom.settingsPanel && !dom.settingsPanel.classList.contains('hidden');
+    if (settingsOpen) {
+      if (!e.repeat && (e.key === 'Escape' || e.key === 'o' || e.key === 'O')) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        closeSettingsModal();
+      }
+      return;
+    }
+
     const introOpen = dom.introSequence && !dom.introSequence.classList.contains('hidden');
     if (introOpen && !e.repeat && (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape')) {
       if (typeof e.preventDefault === 'function') e.preventDefault();
@@ -5071,6 +5416,14 @@
       if (!e.repeat && (sim.state === STATES.PLAYING || sim.state === STATES.MENU)) {
         if (typeof e.preventDefault === 'function') e.preventDefault();
         openInstructions(sim.state === STATES.PLAYING);
+      }
+      return;
+    }
+
+    if (e.key === 'o' || e.key === 'O') {
+      if (!e.repeat) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        openSettingsModal(sim.state === STATES.PLAYING);
       }
       return;
     }
@@ -5379,6 +5732,87 @@
       audio.toggle();
     });
     onClick(dom.btnMenuMute, () => audio.toggle());
+    onClick(dom.btnSettings, () => {
+      if (sim.state !== STATES.MENU) return;
+      audio.unlock();
+      audio.playUiClick();
+      openSettingsModal(false);
+    });
+    onClick(dom.btnPauseSettings, () => {
+      if (sim.state !== STATES.PAUSED) return;
+      audio.unlock();
+      audio.playUiClick();
+      openSettingsModal(false);
+    });
+    onClick(dom.btnCompletionSettings, () => {
+      if (sim.state !== STATES.WIN && sim.state !== STATES.LOSE) return;
+      audio.unlock();
+      audio.playUiClick();
+      openSettingsModal(false);
+    });
+    onClick(dom.btnCloseSettings, () => {
+      audio.playUiClick();
+      closeSettingsModal();
+    });
+    onClick(dom.btnSettingsDone, () => {
+      audio.playUiClick();
+      closeSettingsModal();
+    });
+    onClick(dom.btnResetSettings, () => {
+      audio.playUiClick();
+      resetSettingsToDefault();
+    });
+
+    const onSettingChange = (el, eventName, handler) => {
+      if (el) {
+        el.addEventListener(eventName, (ev) => {
+          audio.unlock();
+          handler(ev);
+          applySettings(true);
+        });
+      }
+    };
+    onSettingChange(dom.settingSoundEnabled, 'change', (ev) => {
+      settingsStore.soundEnabled = Boolean(ev && ev.target ? ev.target.checked : dom.settingSoundEnabled.checked);
+    });
+    onSettingChange(dom.settingMusicEnabled, 'change', (ev) => {
+      settingsStore.musicEnabled = Boolean(ev && ev.target ? ev.target.checked : dom.settingMusicEnabled.checked);
+      if (settingsStore.musicEnabled) {
+        audio.setMusicEnabled(true);
+        audio.playAmbientPadNote(sim.musicStep);
+      }
+    });
+    onSettingChange(dom.settingMasterVolume, 'input', (ev) => {
+      const val = ev && ev.target ? ev.target.value : dom.settingMasterVolume.value;
+      settingsStore.masterVolume = normalizeVolumePct(val, 100);
+    });
+    onSettingChange(dom.settingSfxVolume, 'input', (ev) => {
+      const val = ev && ev.target ? ev.target.value : dom.settingSfxVolume.value;
+      settingsStore.sfxVolume = normalizeVolumePct(val, 100);
+    });
+    onSettingChange(dom.settingVfxQuality, 'change', (ev) => {
+      const val = ev && ev.target ? ev.target.value : dom.settingVfxQuality.value;
+      if (val === 'high' || val === 'balanced' || val === 'low') settingsStore.vfxQuality = val;
+    });
+    onSettingChange(dom.settingScreenShake, 'change', (ev) => {
+      settingsStore.screenShake = Boolean(ev && ev.target ? ev.target.checked : dom.settingScreenShake.checked);
+    });
+    onSettingChange(dom.settingAnimIntensity, 'change', (ev) => {
+      const val = ev && ev.target ? ev.target.value : dom.settingAnimIntensity.value;
+      if (val === 'full' || val === 'subtle' || val === 'minimal') settingsStore.animIntensity = val;
+    });
+    onSettingChange(dom.settingHighContrast, 'change', (ev) => {
+      settingsStore.highContrast = Boolean(ev && ev.target ? ev.target.checked : dom.settingHighContrast.checked);
+    });
+    onSettingChange(dom.settingLargeText, 'change', (ev) => {
+      settingsStore.largeText = Boolean(ev && ev.target ? ev.target.checked : dom.settingLargeText.checked);
+    });
+    onSettingChange(dom.settingTouchAssist, 'change', (ev) => {
+      settingsStore.touchAssist = Boolean(ev && ev.target ? ev.target.checked : dom.settingTouchAssist.checked);
+    });
+    onSettingChange(dom.settingKeyHints, 'change', (ev) => {
+      settingsStore.showKeyHints = Boolean(ev && ev.target ? ev.target.checked : dom.settingKeyHints.checked);
+    });
     onClick(dom.btnPause, (e) => {
       if (sim.state !== STATES.PLAYING && sim.state !== STATES.PAUSED) return;
       audio.playUiClick();
@@ -5484,6 +5918,12 @@
       dom.analyticsPanel.classList.add('hidden');
       setAriaAttr(dom.analyticsPanel, 'aria-hidden', true);
     }
+    if (dom.settingsPanel) {
+      dom.settingsPanel.classList.add('hidden');
+      setAriaAttr(dom.settingsPanel, 'aria-hidden', true);
+    }
+    loadSettingsStore();
+    applySettings(false);
     loadAchievementStore();
     loadStatsStore();
     updateAchievementUI();

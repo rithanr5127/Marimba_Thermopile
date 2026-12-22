@@ -946,6 +946,14 @@ kbd {
   animation: overlayFade 0.2s ease-out;
 }
 
+/* Sub-modals invoked from Pause or Completion overlays always stack on top */
+#achievements-panel,
+#analytics-panel,
+#instructions-panel,
+#settings-panel {
+  z-index: 44;
+}
+
 @keyframes overlayFade {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -1202,7 +1210,7 @@ kbd {
   position: absolute;
   bottom: max(54px, calc(env(safe-area-inset-bottom) + 46px));
   right: max(16px, env(safe-area-inset-right));
-  z-index: 45;
+  z-index: 48;
   display: flex;
   flex-direction: column;
   gap: 10px;

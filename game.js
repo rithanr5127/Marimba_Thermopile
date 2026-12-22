@@ -207,6 +207,11 @@
     statsResetConfirm: document.getElementById('stats-reset-confirm'),
     btnConfirmResetStats: document.getElementById('btn-confirm-reset-stats'),
     btnCancelResetStats: document.getElementById('btn-cancel-reset-stats'),
+    stateCurtain: document.getElementById('state-curtain'),
+    introSequence: document.getElementById('intro-sequence'),
+    btnSkipIntro: document.getElementById('btn-skip-intro'),
+    btnReplayIntro: document.getElementById('btn-replay-intro'),
+    completionSeal: document.getElementById('completion-seal'),
     levelCards: Array.from(document.querySelectorAll('.level-card'))
   };
 
@@ -657,6 +662,15 @@
     dampenerLastBeat: -1,
     dampenerPhaseState: 'TELEGRAPH',
     lastHudKey: '',
+
+    // Cinematic & Camera State
+    introTimer: 0,
+    levelBannerTimer: 0,
+    cameraShake: 0,
+    cameraZoom: 1,
+    doorCelebrationTimer: 0,
+    defeatAnimTimer: 0,
+    curtainTimer: 0,
 
     // Particles
     embers: [],
@@ -1623,6 +1637,11 @@
     sim.dampenerLastBeat = -1;
     sim.dampenerPhaseState = 'TELEGRAPH';
     sim.lastHudKey = '';
+    sim.levelBannerTimer = 0;
+    sim.cameraShake = 0;
+    sim.cameraZoom = 1;
+    sim.doorCelebrationTimer = 0;
+    sim.defeatAnimTimer = 0;
     currentDampenerStreak = 0;
     runMetrics.shorts = 0;
     runMetrics.stabilityLost = 0;
@@ -1801,6 +1820,34 @@
   // --------------------------------------------------------------------------
   let lastFocusBeforeModal = null;
 
+  function triggerStateCurtain() {
+    if (prefersReducedMotion || !dom.stateCurtain) return;
+    dom.stateCurtain.classList.add('active');
+    sim.curtainTimer = 0.28;
+  }
+
+  function startIntroSequence() {
+    if (prefersReducedMotion || !dom.introSequence) {
+      skipIntroSequence();
+      return;
+    }
+    sim.introTimer = 1.85;
+    sim.cameraZoom = 1.045;
+    dom.introSequence.classList.remove('hidden');
+    setAriaAttr(dom.introSequence, 'aria-hidden', false);
+  }
+
+  function skipIntroSequence() {
+    sim.introTimer = 0;
+    if (sim.state === STATES.MENU || sim.state === STATES.PLAYING) {
+      sim.cameraZoom = 1;
+    }
+    if (dom.introSequence) {
+      dom.introSequence.classList.add('hidden');
+      setAriaAttr(dom.introSequence, 'aria-hidden', true);
+    }
+  }
+
   function setGameState(nextState) {
     const allowed = VALID_TRANSITIONS[sim.state];
     if (!allowed || !allowed.has(nextState)) {
@@ -1832,6 +1879,9 @@
 
     const prevState = sim.state;
     sim.state = nextState;
+    if (prevState !== nextState) {
+      triggerStateCurtain();
+    }
 
     if (dom.container) {
       dom.container.className = `state-${nextState.toLowerCase()}`;
@@ -1897,6 +1947,7 @@
       dom.analyticsPanel.classList.add('hidden');
       setAriaAttr(dom.analyticsPanel, 'aria-hidden', true);
     }
+    skipIntroSequence();
     loadLevel(levelIdx);
     const lvlKey = String(Number(sim.level.code));
     statsStore.gamesPlayed++;
@@ -1906,12 +1957,15 @@
     saveStatsStore();
     updateAnalyticsUI();
     setGameState(STATES.PLAYING);
+    sim.levelBannerTimer = prefersReducedMotion ? 0 : 1.6;
+    sim.cameraZoom = 1;
     announce(`Level ${sim.level.code} ${sim.level.name} started. Target ${sim.level.energyTarget} TH.`);
     audio.playMarimba(0, sim.level.railCount, 0.12, 0);
   }
 
   function openInstructions(fromGameplay) {
     if (sim.state === STATES.WIN || sim.state === STATES.LOSE) return;
+    skipIntroSequence();
     lastFocusBeforeModal = typeof document !== 'undefined' ? document.activeElement : null;
     if (fromGameplay && sim.state === STATES.PLAYING) {
       sim.pausedByInstructions = true;
@@ -1989,6 +2043,12 @@
       dom.completionCard.classList.toggle('victory-theme', won);
       dom.completionCard.classList.toggle('defeat-theme', !won);
     }
+    if (dom.completionSeal) {
+      dom.completionSeal.textContent = won ? '★' : '✕';
+    }
+    sim.cameraShake = prefersReducedMotion ? 0 : (won ? 0.55 : 0.9);
+    sim.doorCelebrationTimer = 0;
+    sim.defeatAnimTimer = 0;
 
     if (won) {
       if (dom.completionEyebrow) dom.completionEyebrow.textContent = `LEVEL ${sim.level.code} COMPLETE`;
@@ -2397,6 +2457,7 @@
 
   function emitShortConflictFeedback(railIndex) {
     audio.playShortWarning();
+    if (!prefersReducedMotion) sim.cameraShake = Math.max(sim.cameraShake, 0.42);
     const rail = sim.rails[railIndex];
     if (!rail) return;
     rail.resonanceFlash = 1.0;
@@ -2506,6 +2567,7 @@
 
     sim.time += dt;
     sim.doorPulse = Math.max(0, sim.doorPulse - dt * 2.5);
+    sim.cameraShake = Math.max(0, sim.cameraShake - dt * 4.5);
 
     // Ambient dust drifts gently outside pause stasis & rises slightly faster in active ember thermal currents
     const thermalDraftBoost = prefersReducedMotion ? 1.0 : 1.38;
@@ -2532,6 +2594,15 @@
     updateParticles(dt);
 
     if (sim.state === STATES.MENU) {
+      if (sim.introTimer > 0) {
+        sim.introTimer = Math.max(0, sim.introTimer - dt);
+        sim.cameraZoom = 1 + (sim.introTimer / 1.85) * 0.045;
+        if (sim.introTimer <= 0) {
+          skipIntroSequence();
+        }
+      } else {
+        sim.cameraZoom = 1;
+      }
       if (sim.embers.length < 34 && Math.random() < 0.35) {
         spawnEmberParticle(false);
       }
@@ -2545,11 +2616,35 @@
 
     if (sim.state === STATES.WIN) {
       sim.doorOpenProgress = Math.min(1, sim.doorOpenProgress + dt * 1.45);
+      sim.doorCelebrationTimer += dt;
+      if (!prefersReducedMotion) {
+        sim.cameraZoom += (1.028 - sim.cameraZoom) * Math.min(1, dt * 3.5);
+        if (sim.doorCelebrationTimer < 1.35 && Math.random() < 0.42) {
+          spawnSpark(
+            STAGE.doorX + STAGE.doorW * 0.5 + (Math.random() - 0.5) * 44,
+            STAGE.doorY + 60 + Math.random() * (STAGE.doorH - 120),
+            Math.random() < 0.5 ? '#ffe484' : '#ffaa3b'
+          );
+        }
+      }
+      return;
+    }
+
+    if (sim.state === STATES.LOSE) {
+      sim.defeatAnimTimer = Math.min(1, sim.defeatAnimTimer + dt * 1.8);
+      if (!prefersReducedMotion) {
+        sim.cameraZoom += (0.985 - sim.cameraZoom) * Math.min(1, dt * 3.2);
+      }
       return;
     }
 
     if (sim.state !== STATES.PLAYING) {
       return;
+    }
+
+    sim.cameraZoom = 1;
+    if (sim.levelBannerTimer > 0) {
+      sim.levelBannerTimer = Math.max(0, sim.levelBannerTimer - dt);
     }
 
     sim.elapsedPlayTime += dt;
@@ -2619,6 +2714,7 @@
       const nextPhase = norm < 0.48 ? 'TELEGRAPH' : (norm < 0.84 ? 'CLAMPED' : 'RELEASE');
       if (nextPhase === 'CLAMPED' && sim.dampenerPhaseState !== 'CLAMPED') {
         audio.playDampenerClamp();
+        if (!prefersReducedMotion) sim.cameraShake = Math.max(sim.cameraShake, 0.45);
         const burstPerNode = prefersReducedMotion ? 2 : 6;
         let hitAnyThisClamp = false;
         for (const n of sim.nodes) {
@@ -3305,9 +3401,28 @@
     ctx.fillStyle = renderCache.bgGrad;
     ctx.fillRect(0, 0, cssW, cssH);
 
-    // 2. Transform into normalized 1280x720 world coordinates
+    // 2. Transform into normalized 1280x720 world coordinates with optional cinematic zoom/shake
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
+
+    const shakeMag = prefersReducedMotion ? 0 : Math.min(4, sim.cameraShake * 3.8);
+    if (shakeMag > 0.05) {
+      ctx.translate(
+        Math.sin(sim.time * 58) * shakeMag,
+        Math.cos(sim.time * 73) * shakeMag * 0.7
+      );
+    }
+
+    const camZoom = sim.state !== STATES.PLAYING && Number.isFinite(sim.cameraZoom) && sim.cameraZoom > 0.5
+      ? sim.cameraZoom
+      : 1;
+    if (Math.abs(camZoom - 1) > 0.0005) {
+      const pivotX = sim.state === STATES.WIN ? STAGE.doorX + STAGE.doorW * 0.35 : WORLD_W * 0.5;
+      const pivotY = WORLD_H * 0.5;
+      ctx.translate(pivotX, pivotY);
+      ctx.scale(camZoom, camZoom);
+      ctx.translate(-pivotX, -pivotY);
+    }
 
     renderAmphitheaterArchitecture();
     renderEmberHearthsAndPlumes();
@@ -3321,6 +3436,7 @@
     renderSparks();
     renderAuxiliaryDoor();
     renderBeatIndicator();
+    renderCinematicOverlay();
 
     ctx.restore();
   }
@@ -4458,6 +4574,23 @@
         ctx.lineTo(innerX + innerW, ty);
         ctx.stroke();
       }
+      // Volumetric golden light rays spilling outward from parting bronze leaves
+      if (easedOpen > 0.05) {
+        const raySpread = 22 + easedOpen * 180;
+        const rayGrad = ctx.createLinearGradient(centerX, centerY, centerX - raySpread, centerY);
+        rayGrad.addColorStop(0, `rgba(255, 245, 196, ${0.32 * easedOpen})`);
+        rayGrad.addColorStop(0.6, `rgba(255, 198, 86, ${0.14 * easedOpen})`);
+        rayGrad.addColorStop(1, 'rgba(255, 160, 40, 0)');
+        ctx.fillStyle = rayGrad;
+        ctx.beginPath();
+        ctx.moveTo(centerX, innerY + 32);
+        ctx.lineTo(centerX - raySpread, doorY - 12);
+        ctx.lineTo(centerX - raySpread, doorY + doorH + 12);
+        ctx.lineTo(centerX, innerY + innerH - 32);
+        ctx.closePath();
+        ctx.fill();
+      }
+
       // Expanding golden portal shaft down the center aperture
       const seamGrad = ctx.createLinearGradient(centerX - openOffset, 0, centerX + openOffset, 0);
       seamGrad.addColorStop(0, 'rgba(255, 196, 86, 0.08)');
@@ -4650,6 +4783,49 @@
     ctx.fill();
 
     ctx.restore();
+  }
+
+  function renderCinematicOverlay() {
+    // 1. Short, non-blocking Level-Start Transition Ribbon
+    if (sim.state === STATES.PLAYING && sim.levelBannerTimer > 0) {
+      const fadeIn = Math.min(1, (1.6 - sim.levelBannerTimer) / 0.25);
+      const fadeOut = Math.min(1, sim.levelBannerTimer / 0.4);
+      const alpha = Math.max(0, Math.min(1, Math.min(fadeIn, fadeOut)));
+      if (alpha > 0.02) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const bw = 540;
+        const bh = 38;
+        const bx = (WORLD_W - bw) * 0.5;
+        const by = WORLD_H - 94;
+        ctx.fillStyle = 'rgba(18, 12, 14, 0.9)';
+        ctx.strokeStyle = 'rgba(255, 209, 102, 0.72)';
+        ctx.lineWidth = 1.5;
+        roundRect(ctx, bx, by, bw, bh, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffd166';
+        ctx.font = '700 12px Consolas, monospace';
+        ctx.fillText(
+          `CHAMBER ${sim.level.code} · ${sim.level.name.toUpperCase()} — GOAL ${sim.level.energyTarget} TH`,
+          WORLD_W * 0.5,
+          by + bh * 0.5
+        );
+        ctx.restore();
+      }
+    }
+
+    // 2. Defeat Atmospheric Dusk Vignette (never obscures stage completely)
+    if (sim.state === STATES.LOSE && sim.defeatAnimTimer > 0.01) {
+      const alpha = Math.min(0.32, sim.defeatAnimTimer * 0.32);
+      ctx.save();
+      ctx.fillStyle = `rgba(38, 8, 10, ${alpha})`;
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+      ctx.restore();
+    }
   }
 
   function roundRect(context, x, y, w, h, r) {
@@ -4873,6 +5049,13 @@
         if (typeof e.preventDefault === 'function') e.preventDefault();
         closeInstructions();
       }
+      return;
+    }
+
+    const introOpen = dom.introSequence && !dom.introSequence.classList.contains('hidden');
+    if (introOpen && !e.repeat && (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape')) {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      skipIntroSequence();
       return;
     }
 
@@ -5158,6 +5341,17 @@
       resetPlayerStats();
       safeFocus(dom.btnResetStats);
     });
+    onClick(dom.btnSkipIntro, () => {
+      audio.unlock();
+      audio.playUiClick();
+      skipIntroSequence();
+    });
+    onClick(dom.btnReplayIntro, () => {
+      if (sim.state !== STATES.MENU) return;
+      audio.unlock();
+      audio.playUiClick();
+      startIntroSequence();
+    });
 
     onClick(dom.btnCloseInstructions, () => {
       audio.playUiClick();
@@ -5263,6 +5457,13 @@
     const toastDt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(0.05, rawDt) : 0.016;
     updateAchievementToasts(toastDt);
 
+    if (sim.curtainTimer > 0) {
+      sim.curtainTimer = Math.max(0, sim.curtainTimer - toastDt);
+      if (sim.curtainTimer <= 0 && dom.stateCurtain) {
+        dom.stateCurtain.classList.remove('active');
+      }
+    }
+
     update(dt);
     render();
 
@@ -5292,6 +5493,7 @@
     loadLevel(0);
     setGameState(STATES.MENU);
     bindEvents();
+    startIntroSequence();
     if (rafId === null) {
       rafId = requestAnimationFrame(mainLoop);
     }

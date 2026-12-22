@@ -14,6 +14,17 @@
     <!-- Main Interactive Canvas (renders atmospheric amphitheater in menu & full simulation in-game) -->
     <canvas id="game-canvas" role="img" aria-label="Marimba Thermopile interactive percussion amphitheater stage"></canvas>
 
+    <!-- Non-blocking State Crossfade & Boot Intro Curtain -->
+    <div id="state-curtain" class="state-curtain" aria-hidden="true"></div>
+    <div id="intro-sequence" class="intro-sequence hidden" aria-hidden="true">
+      <div class="intro-card">
+        <span class="intro-eyebrow">ACOUSTIC-THERMAL AMPLIFICATION LAB</span>
+        <div class="intro-title">MARIMBA THERMOPILE</div>
+        <div class="intro-bar" aria-hidden="true"><span></span></div>
+        <button id="btn-skip-intro" class="intro-skip-btn" type="button" aria-label="Skip introduction animation">SKIP INTRO · SPACE</button>
+      </div>
+    </div>
+
     <!-- Game HUD (visible during active gameplay & pause) -->
     <header id="game-hud" class="hud hidden" aria-label="Game Heads-Up Display">
       <div class="hud-group hud-level-card">
@@ -161,6 +172,9 @@
           </button>
           <button id="btn-menu-mute" class="ghost-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle sound, currently on" aria-pressed="true">
             SOUND: ON
+          </button>
+          <button id="btn-replay-intro" class="ghost-btn small-btn" type="button" title="Replay Opening Sequence">
+            INTRO
           </button>
         </div>
       </div>
@@ -400,6 +414,7 @@
     <!-- Game Completion Overlay (Win / Lose) -->
     <section id="completion-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="completion-title" aria-describedby="completion-message" aria-hidden="true">
       <div id="completion-card" class="modal-card completion-card">
+        <div id="completion-seal" class="completion-seal" aria-hidden="true">★</div>
         <span id="completion-eyebrow" class="modal-eyebrow">CHAMBER REPORT</span>
         <h2 id="completion-title">Auxiliary Door Powered</h2>
         <p id="completion-message" class="modal-subtext">

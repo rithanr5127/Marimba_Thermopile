@@ -11,6 +11,15 @@ In **MARIMBA THERMOPILE**, you operate an acoustic-thermal energy network built 
 - Pairing opposite charges (`+` and `−`) on the same rail activates harmonic thermocouple synergy (`ΔT` gradient multiplier) for faster energy delivery.
 - Allowing two identically charged nodes (`+`/`+` or `−`/`−`) onto the same horizontal rail causes a **Charge-Contact Short**, halting harvesting on that rail and draining system **Stability**.
 
+## Key Features
+
+- **Two Complete Playable Chambers**: Introductory single-rail learning amphitheater (`100 TH`) and an advanced five-rail chamber (`180 TH`) with drifting hearths and `76 BPM` off-beat acoustic dampeners.
+- **Dynamic Amphitheater Visuals & Cinematics**: Pre-baked bronze architecture, glowing brazier bounce lighting, heat shimmer ribbons, resonant harmonic rails, smooth auxiliary door unsealing/parting animations, opening intro sequence (with `Skip Intro`), state crossfade curtains, and pooled particle effects.
+- **Interactive Achievements & Rewards**: `8` milestone achievements across **Bronze**, **Silver**, **Gold**, and **Special** tiers with conductor rank progression, animated unlock toasts, collection filtering (`All`, `Unlocked`, `Locked`), synthesized chimes, and `localStorage` persistence.
+- **Player Statistics & Analytics**: Live tracking of total games played, playtime, win/loss ratio, best score and performance grade, harvesting rate, synergy & stability efficiency charts, recent run history, `localStorage` persistence, and two-step reset confirmation.
+- **Advanced Settings & Accessibility**: Persistent preferences (`localStorage`) accessible from the Main Menu, Pause overlay, Completion overlay, or keyboard (`O`) featuring Master & SFX volume sliders, Sound and Ambient Harmonic Bed toggles, Visual Effects Quality (`High` / `Balanced` / `Low`), Screen Shake & Animation Intensity (plus OS `prefers-reduced-motion` enforcement), High-Contrast mode, Larger HUD Text, Touch & Drag Assist hitboxes, and Bottom Control Bar toggle.
+- **Cross-Device Optimization**: Pointer Events drag/tap across mouse and touch, `devicePixelRatio` scaling (`1–3x`), responsive portrait/landscape layouts, orientation/resize `rAF` coalescing, cached pointer coordinates, zero idle loop work when browser tabs are hidden, and full listener cleanup.
+
 ## Gameplay Objectives
 
 1. **Harvest Heat Gradients**: Position thermopile nodes above active cooling ember hearths before all hearth heat cools or is consumed.
@@ -25,7 +34,7 @@ In **MARIMBA THERMOPILE**, you operate an acoustic-thermal energy network built 
 - **Nodes**: `2` independently controllable nodes (`1 +` and `1 −`)
 - **Ember Sources**: `3` stationary cooling hearths (`65 TH` each, `195 TH` total potential)
 - **Auxiliary Door Target**: `100 TH`
-- **Hazards**: No active acoustic dampeners — designed for learning heat gradients, polarity switching, rail restrictions, and door activation
+- **Hazards**: No active acoustic dampeners — designed for learning heat gradients, polarity switching, rail restrictions, and door activation.
 
 ### Level 02 — Advanced Percussion Amphitheater
 - **Rails & Slots**: `5` horizontal metallic rails (`9` columns each, `45` total rail stations)
@@ -47,26 +56,27 @@ In **MARIMBA THERMOPILE**, you operate an acoustic-thermal energy network built 
 | `P` or `Esc` (or **Pause** button) | Pause / Resume simulation |
 | `R` (or **Restart** button) | Instant restart of the current level |
 | `H` (or **Rules** button) | Open / Close the Operator Manual (auto-pauses active play) |
-| `M` (or **Sound** button) | Mute / Unmute procedural Web Audio sound effects |
+| `O` (or **Settings** buttons) | Open / Close Settings & Accessibility across any game state |
+| `M` (or **Sound** button) | Mute / Unmute all procedural Web Audio output |
 
 ## Technologies Used
 
-- **HTML5** ([`index.html`](index.html)) — Semantic container, accessible HUD telemetry bars (`role="progressbar"`), ARIA live region announcer (`#sr-announcer`), menus, and dialogs
-- **CSS3** ([`style.css`](style.css)) — Responsive dark bronze, copper, ember, and gold styling across desktop, tablet, and mobile viewports, with `-webkit-backdrop-filter` compatibility and `prefers-reduced-motion` support
-- **Vanilla JavaScript** ([`game.js`](game.js)) — Delta-time simulation engine (`requestAnimationFrame` with large-`dt` frame clamping and hidden-tab auto-pause), validated state machine (`MENU`, `PLAYING`, `PAUSED`, `WIN`, `LOSE`), Pointer Events input, and particle object pools
-- **HTML5 Canvas API** — Programmatic 2D rendering scaled with `devicePixelRatio` around a `1280×720` logical world with cached static amphitheater geometry
-- **Web Audio API** — Procedurally synthesized pentatonic marimba chimes, polarity flips, energy pulses, 76 BPM dampener ticks/clamps, short-circuit buzzes, and victory/defeat tones (gracefully disabled if unsupported)
+- **HTML5** ([`index.html`](index.html)) — Semantic container, accessible HUD telemetry bars (`role="progressbar"`), ARIA live region announcer (`#sr-announcer`), menus, and modal dialogs (`role="dialog"`)
+- **CSS3** ([`style.css`](style.css)) — Responsive dark bronze, copper, ember, and gold UI styling across desktop, laptop, tablet, and mobile viewports, high-contrast/large-text/touch-assist themes, `-webkit-backdrop-filter` compatibility, and `prefers-reduced-motion` support
+- **Vanilla JavaScript** ([`game.js`](game.js)) — Delta-time simulation engine (`requestAnimationFrame` with large-`dt` frame clamping, hidden-tab suspend, and clean `unload` teardown), validated state machine (`MENU`, `PLAYING`, `PAUSED`, `WIN`, `LOSE`), Pointer Events input, cached offscreen sprite rendering, `localStorage` persistence, and particle object pools
+- **HTML5 Canvas API** — Programmatic 2D rendering scaled with clamped `devicePixelRatio` around a `1280×720` logical world
+- **Web Audio API** — Procedurally synthesized pentatonic marimba chimes, ambient harmonic bed, polarity flips, energy pulses, 76 BPM dampener ticks/clamps, short-circuit warnings, achievement chimes, and victory/defeat chords (gracefully skipped if unsupported)
 
-Zero external frameworks, build steps, package dependencies, or network assets are required.
+Zero external frameworks, build tools, package dependencies, or network assets are required.
 
 ## Project Structure
 
 ```text
 MARIMBA THERMOPILE/
-├── index.html   # Game markup, HUD, level selection, instructions, and overlays
-├── style.css    # Responsive visual styling, focus indicators, and media queries
-├── game.js      # Canvas 2D engine, thermal simulation, input, and Web Audio synth
-└── README.md    # Documentation and run instructions
+├── index.html   # Game markup, HUD, level selection, instructions, awards, analytics, settings, and overlays
+├── style.css    # Responsive bronze-amber styling, z-index modal layering, accessibility themes, and media queries
+├── game.js      # Canvas 2D engine, thermal simulation, achievements, analytics, settings, input, and Web Audio synth
+└── README.md    # Documentation, controls, and verification summary
 ```
 
 ## Instructions to Run
@@ -75,7 +85,7 @@ MARIMBA THERMOPILE/
 1. Download or clone the repository.
 2. Open `index.html` directly in Chrome, Edge, Firefox, or Safari.
 
-All styling, rendering, and synthesized audio load from local relative files with zero external HTTP calls.
+All styling, rendering, and synthesized audio run from local relative files with zero external network calls.
 
 ### Option 2: Local Static Server (Recommended)
 Run any static HTTP server from the repository root:
@@ -88,11 +98,11 @@ Then open `http://localhost:8080` in your browser.
 
 ## Testing Information
 
-Automated verification checks were run via Node.js (`v24.18.0`) syntax validation (`node --check game.js`), a local static HTTP fetch check serving `index.html`, `style.css`, and `game.js`, and 19 headless VM simulation & DOM/Canvas/Web Audio verification scripts covering:
+Automated verification was run with Node.js (`v24.18.0`) syntax validation (`node --check game.js`) and **25 headless VM DOM/Canvas/Web Audio verification suites** covering:
 
-- Full Level 01 & Level 02 playthroughs (`100 TH` and `180 TH` victories, stability collapse, and ember exhaustion defeats)
-- Six-node / five-rail positioning, slot collision prevention, symmetric directional hopping, and mid-drag polarity flipping
-- Charge-contact short detection, opposite-charge synergy, ember heat conservation, and `76 BPM` dampener cycles across `30 / 60 / 120` FPS
-- Game state transitions, keyboard & mouse/touch Pointer Events, responsive sizing across 8 desktop/tablet/mobile viewports, ARIA semantics, Web Audio throttling, particle pools, and visibility-change/sleep frame clamping
+- Full HTML/JS DOM wiring audit (`140` IDs, `40` buttons, `0` unwired buttons, `6` modal dialogs) and complete end-to-end Level 01 (`100 TH`) and Level 02 (`180 TH`) playthroughs, pauses, restarts, short collapses, and ember exhaustion defeats
+- Six-node / five-rail positioning, slot collision checks, symmetric directional hopping, touch dragging, and mid-drag polarity flipping
+- Charge-contact shorts, opposite-charge synergy, ember heat conservation, and `76 BPM` dampener timing across `30 / 60 / 120` FPS
+- Achievements (`8/8`), player statistics/analytics (`localStorage` persistence & reset), cinematics/door celebration, settings & accessibility (`localStorage`, high contrast, touch assist, OS reduced-motion), multi-device optimization (`7` form factors, `0` idle hidden-tab `rAF`, `0` pointermove layout reads, `unload` listener cleanup), Web Audio polyphony/volume routing, and viewport layout across `8` resolutions
 
-Because shell verification runs headless without a live GPU/browser window attached, interactive desktop/mobile browser rendering and hardware audio should also be sanity-checked directly by opening `index.html` or serving via `python -m http.server`.
+Because headless Node verification runs without an interactive GPU/audio window (and Chrome DevTools remote debugging was unavailable in the final QA session), hardware audio output and live browser rendering should be opened directly via `index.html` or a local static server for final human visual/audio inspection.

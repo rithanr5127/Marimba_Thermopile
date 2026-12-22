@@ -5,17 +5,10 @@
 
 :root {
   --bg-void: #08060a;
-  --bg-hall: #110d12;
-  --bg-panel: rgba(20, 15, 19, 0.88);
-  --bg-panel-solid: #171115;
-  --bg-card: rgba(31, 22, 24, 0.82);
 
-  --bronze-dark: #4e301b;
   --bronze-mid: #8c5830;
   --bronze-light: #cd853f;
-  --copper-glow: #d97736;
 
-  --ember-deep: #c83e11;
   --ember-bright: #ff6b2b;
   --gold-thermal: #ffd166;
   --gold-bright: #fff0b8;
@@ -24,15 +17,11 @@
   --cathode-bg: rgba(45, 145, 168, 0.22);
   --anode-bg: rgba(255, 123, 41, 0.22);
 
-  --danger: #ff4747;
-  --danger-bg: rgba(180, 30, 30, 0.28);
-
   --text-main: #f7efe5;
   --text-muted: #cbb9a7;
   --text-dim: #9e8c7d;
 
   --border-bronze: rgba(205, 133, 63, 0.34);
-  --border-bright: rgba(255, 209, 102, 0.55);
 
   --font-display: 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
   --font-ui: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
@@ -2422,7 +2411,7 @@ a:focus-visible {
   --gold-thermal: #ffe074;
   --gold-bright: #fff2a6;
   --bronze-mid: #f0a85b;
-  --cyan-neg: #9cf2ff;
+  --cathode-cyan: #9cf2ff;
 }
 
 #game-container.high-contrast .hud,

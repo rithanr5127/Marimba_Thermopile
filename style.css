@@ -108,7 +108,8 @@ button {
   height: 100%;
   cursor: default;
   touch-action: none;
-  contain: layout style;
+  contain: layout style paint;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* ==========================================================================

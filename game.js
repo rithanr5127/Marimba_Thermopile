@@ -790,7 +790,7 @@
     pointerWorld: { x: 0, y: 0 },
     dragOffset: { x: 0, y: 0 },
 
-    // Viewport transform
+    // Viewport transform & cached rect
     view: {
       cssW: 1280,
       cssH: 720,
@@ -798,7 +798,8 @@
       scale: 1,
       offsetX: 0,
       offsetY: 0,
-      hudTopInset: 0
+      hudTopInset: 0,
+      canvasRect: null
     }
   };
 
@@ -814,22 +815,36 @@
     orbSynergy: null,
     emberGlowSprite: null,
     goldGlowSprite: null,
+    nodeShellPos: null,
+    nodeShellNeg: null,
+    nodeShellShort: null,
+    nodeCoreSprite: null,
+    railYs: [],
+    railYsCount: 0,
+    particleLimits: { embers: 54, streams: 80, sparks: 72 },
     activeCols: []
   };
 
+  const EMBER_CORE_PALETTE = Array.from({ length: 16 }, (_, idx) => {
+    const g = Math.round(90 + (idx / 15) * 110);
+    return `rgb(255, ${g}, 24)`;
+  });
+
   let prefersReducedMotion = false;
+  let motionMediaQuery = null;
+  let onMotionChangeHandler = null;
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     try {
-      const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
-      prefersReducedMotion = Boolean(mql && mql.matches);
-      const onMotionChange = (ev) => {
+      motionMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      prefersReducedMotion = Boolean(motionMediaQuery && motionMediaQuery.matches);
+      onMotionChangeHandler = (ev) => {
         prefersReducedMotion = Boolean(ev && ev.matches);
         if (typeof applySettings === 'function') applySettings(false);
       };
-      if (mql && typeof mql.addEventListener === 'function') {
-        mql.addEventListener('change', onMotionChange);
-      } else if (mql && typeof mql.addListener === 'function') {
-        mql.addListener(onMotionChange);
+      if (motionMediaQuery && typeof motionMediaQuery.addEventListener === 'function') {
+        motionMediaQuery.addEventListener('change', onMotionChangeHandler);
+      } else if (motionMediaQuery && typeof motionMediaQuery.addListener === 'function') {
+        motionMediaQuery.addListener(onMotionChangeHandler);
       }
     } catch (_) {}
   }
@@ -963,7 +978,7 @@
     if (isReducedMotionEffective() || !settingsStore.screenShake) {
       sim.cameraShake = 0;
     }
-    const limits = getParticleLimits();
+    const limits = refreshParticleLimits();
     if (sim.embers.length > limits.embers) sim.embers.length = limits.embers;
     if (sim.energyStreams.length > limits.streams) sim.energyStreams.length = limits.streams;
     if (sim.sparks.length > limits.sparks) sim.sparks.length = limits.sparks;
@@ -985,7 +1000,7 @@
     sparks: []
   };
 
-  function getParticleLimits() {
+  function computeParticleLimits() {
     if (isReducedMotionEffective()) {
       return { embers: 16, streams: 28, sparks: 22 };
     }
@@ -998,6 +1013,18 @@
       return { embers: 32, streams: 48, sparks: 44 };
     }
     return { embers: 54, streams: 80, sparks: 72 };
+  }
+
+  function refreshParticleLimits() {
+    const next = computeParticleLimits();
+    renderCache.particleLimits.embers = next.embers;
+    renderCache.particleLimits.streams = next.streams;
+    renderCache.particleLimits.sparks = next.sparks;
+    return renderCache.particleLimits;
+  }
+
+  function getParticleLimits() {
+    return renderCache.particleLimits;
   }
 
   function releaseToPool(pool, item) {
@@ -1015,7 +1042,25 @@
   // --------------------------------------------------------------------------
   // Geometry Helpers
   // --------------------------------------------------------------------------
+  function cacheRailYs(railCount) {
+    renderCache.railYsCount = railCount;
+    renderCache.railYs.length = railCount;
+    if (railCount <= 1) {
+      if (railCount === 1) renderCache.railYs[0] = (STAGE.top + STAGE.bottom) * 0.5;
+      return;
+    }
+    const span = STAGE.bottom - STAGE.top;
+    const denom = railCount - 1;
+    for (let r = 0; r < railCount; r++) {
+      renderCache.railYs[r] = STAGE.top + (span * r) / denom;
+    }
+  }
+
   function getRailY(railIndex, railCount) {
+    if (renderCache.railYsCount === railCount &&
+        Number.isInteger(railIndex) && railIndex >= 0 && railIndex < railCount) {
+      return renderCache.railYs[railIndex];
+    }
     if (railCount <= 1) return (STAGE.top + STAGE.bottom) * 0.5;
     const span = STAGE.bottom - STAGE.top;
     return STAGE.top + (span * railIndex) / (railCount - 1);
@@ -1104,17 +1149,66 @@
     return { rail: bestRail, col: bestCol };
   }
 
-  function screenToWorld(clientX, clientY) {
-    if (!dom.canvas) return { x: 0, y: 0 };
+  function refreshCanvasRect() {
+    if (!dom.canvas || typeof dom.canvas.getBoundingClientRect !== 'function') return null;
     const rect = dom.canvas.getBoundingClientRect();
-    const scale = sim.view.scale > 0 ? sim.view.scale : 1;
-    const scaleX = rect.width > 0 ? sim.view.cssW / rect.width : 1;
-    const scaleY = rect.height > 0 ? sim.view.cssH / rect.height : 1;
-    const sx = (clientX - rect.left) * scaleX;
-    const sy = (clientY - rect.top) * scaleY;
+    if (rect && Number.isFinite(rect.left) && Number.isFinite(rect.top) &&
+        Number.isFinite(rect.width) && Number.isFinite(rect.height) &&
+        rect.width > 0 && rect.height > 0) {
+      sim.view.canvasRect = {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height
+      };
+    }
+    return sim.view.canvasRect;
+  }
+
+  function invalidateCanvasRect() {
+    sim.view.canvasRect = null;
+  }
+
+  function screenToWorld(clientX, clientY, refreshRect = false) {
+    if (!dom.canvas) return { x: 0, y: 0 };
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+      return { x: sim.pointerWorld.x || 0, y: sim.pointerWorld.y || 0 };
+    }
+    const rect = (refreshRect || !sim.view.canvasRect) ? refreshCanvasRect() : sim.view.canvasRect;
+    const fallbackRect = rect || dom.canvas.getBoundingClientRect();
+    const scale = Number.isFinite(sim.view.scale) && sim.view.scale > 0 ? sim.view.scale : 1;
+    const rectW = fallbackRect && Number.isFinite(fallbackRect.width) && fallbackRect.width > 0 ? fallbackRect.width : sim.view.cssW;
+    const rectH = fallbackRect && Number.isFinite(fallbackRect.height) && fallbackRect.height > 0 ? fallbackRect.height : sim.view.cssH;
+    const rectL = fallbackRect && Number.isFinite(fallbackRect.left) ? fallbackRect.left : 0;
+    const rectT = fallbackRect && Number.isFinite(fallbackRect.top) ? fallbackRect.top : 0;
+    const scaleX = rectW > 0 ? sim.view.cssW / rectW : 1;
+    const scaleY = rectH > 0 ? sim.view.cssH / rectH : 1;
+    const sx = (clientX - rectL) * scaleX;
+    const sy = (clientY - rectT) * scaleY;
+    const wx = (sx - sim.view.offsetX) / scale;
+    const wy = (sy - sim.view.offsetY) / scale;
     return {
-      x: (sx - sim.view.offsetX) / scale,
-      y: (sy - sim.view.offsetY) / scale
+      x: Number.isFinite(wx) ? wx : 0,
+      y: Number.isFinite(wy) ? wy : 0
+    };
+  }
+
+  function worldToScreen(wx, wy) {
+    const safeX = Number.isFinite(wx) ? wx : 0;
+    const safeY = Number.isFinite(wy) ? wy : 0;
+    const scale = Number.isFinite(sim.view.scale) && sim.view.scale > 0 ? sim.view.scale : 1;
+    const rect = sim.view.canvasRect || (dom.canvas ? dom.canvas.getBoundingClientRect() : null);
+    const rectW = rect && Number.isFinite(rect.width) && rect.width > 0 ? rect.width : sim.view.cssW;
+    const rectH = rect && Number.isFinite(rect.height) && rect.height > 0 ? rect.height : sim.view.cssH;
+    const rectL = rect && Number.isFinite(rect.left) ? rect.left : 0;
+    const rectT = rect && Number.isFinite(rect.top) ? rect.top : 0;
+    const cssX = sim.view.offsetX + safeX * scale;
+    const cssY = sim.view.offsetY + safeY * scale;
+    const invScaleX = sim.view.cssW > 0 ? rectW / sim.view.cssW : 1;
+    const invScaleY = sim.view.cssH > 0 ? rectH / sim.view.cssH : 1;
+    return {
+      x: rectL + cssX * invScaleX,
+      y: rectT + cssY * invScaleY
     };
   }
 
@@ -1902,7 +1996,8 @@
     runMetrics.shorts = 0;
     runMetrics.stabilityLost = 0;
 
-    // Precompute column X positions once per level load
+    // Precompute column X and rail Y positions once per level load
+    cacheRailYs(cfg.railCount);
     sim.colPositions = [];
     const pad = 54;
     const usable = STAGE.right - STAGE.left - pad * 2;
@@ -1926,9 +2021,11 @@
       });
     }
 
-    // Initialize cooling ember hearths with finite validated maxHeat
+    // Initialize cooling ember hearths with finite validated maxHeat and cached drift bounds
     sim.hearths = cfg.hearths.map((h, idx) => {
       const validMaxHeat = Number.isFinite(h.maxHeat) && h.maxHeat > 0 ? h.maxHeat : 50;
+      const driftMinX = h.driftAmp > 0 ? getColX(Math.max(0.4, h.col - h.driftAmp), cfg.colCount) : 0;
+      const driftMaxX = h.driftAmp > 0 ? getColX(Math.min(cfg.colCount - 1.4, h.col + h.driftAmp), cfg.colCount) : 0;
       return {
         id: idx,
         baseCol: h.col,
@@ -1938,6 +2035,8 @@
         widthPx: (h.width / denom) * usable,
         driftAmp: h.driftAmp,
         driftSpeed: h.driftSpeed,
+        driftMinX,
+        driftMaxX,
         phase: h.phase,
         maxHeat: validMaxHeat,
         availableHeat: validMaxHeat,
@@ -3450,6 +3549,32 @@
         'rgba(255, 175, 45, 0)'
       );
     }
+    const buildNodeDisc = (stops) => {
+      const size = 64;
+      const off = createOffscreenCanvas(size, size);
+      if (!off) return null;
+      const oCtx = off.ctx;
+      const half = size * 0.5;
+      const grad = oCtx.createRadialGradient(half - 6, half - 6, 3, half, half, half - 1);
+      for (const [offset, color] of stops) grad.addColorStop(offset, color);
+      oCtx.fillStyle = grad;
+      oCtx.beginPath();
+      oCtx.arc(half, half, half - 1, 0, Math.PI * 2);
+      oCtx.fill();
+      return off.canvas;
+    };
+    if (!renderCache.nodeShellShort) {
+      renderCache.nodeShellShort = buildNodeDisc([[0, '#ff8270'], [0.65, '#99221d'], [1, '#3d0e0d']]);
+    }
+    if (!renderCache.nodeShellPos) {
+      renderCache.nodeShellPos = buildNodeDisc([[0, '#fff0b8'], [0.45, '#df7e2c'], [0.82, '#874118'], [1, '#4a210d']]);
+    }
+    if (!renderCache.nodeShellNeg) {
+      renderCache.nodeShellNeg = buildNodeDisc([[0, '#ccf7ff'], [0.45, '#339bb3'], [0.82, '#1d5666'], [1, '#0e2c35']]);
+    }
+    if (!renderCache.nodeCoreSprite) {
+      renderCache.nodeCoreSprite = buildNodeDisc([[0, 'rgba(30, 22, 26, 0.92)'], [1, 'rgba(10, 7, 10, 0.94)']]);
+    }
   }
 
   function drawStaticArchitecture(targetCtx, railCount) {
@@ -3694,7 +3819,18 @@
       renderCache.staticDirty = true;
     }
 
-    sim.view = { cssW, cssH, dpr, scale, offsetX, offsetY, hudTopInset };
+    sim.view = {
+      cssW,
+      cssH,
+      dpr,
+      scale,
+      offsetX,
+      offsetY,
+      hudTopInset,
+      canvasRect: sim.view.canvasRect
+    };
+    refreshCanvasRect();
+    refreshParticleLimits();
   }
 
   function render() {
@@ -3705,7 +3841,9 @@
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+    if ('imageSmoothingQuality' in ctx) {
+      ctx.imageSmoothingQuality = (cssW <= 900 || getVfxLevel() === 0) ? 'medium' : 'high';
+    }
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
@@ -3893,15 +4031,13 @@
       const intensity = sim.state === STATES.MENU ? 0.72 : h.intensity;
       const heatRatio = sim.state === STATES.MENU ? 1 : (h.maxHeat > 0 ? h.availableHeat / h.maxHeat : 0);
 
-      // Subtle bronze drift guide rail beneath drifting Level 2 hearths
+      // Subtle bronze drift guide rail beneath drifting Level 2 hearths (cached bounds)
       if (h.driftAmp > 0 && sim.state !== STATES.MENU) {
-        const minX = getColX(Math.max(0.4, h.baseCol - h.driftAmp), sim.level.colCount);
-        const maxX = getColX(Math.min(sim.level.colCount - 1.4, h.baseCol + h.driftAmp), sim.level.colCount);
         ctx.strokeStyle = 'rgba(196, 126, 62, 0.25)';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.moveTo(minX, STAGE.hearthY + 8);
-        ctx.lineTo(maxX, STAGE.hearthY + 8);
+        ctx.moveTo(h.driftMinX, STAGE.hearthY + 8);
+        ctx.lineTo(h.driftMaxX, STAGE.hearthY + 8);
         ctx.stroke();
       }
 
@@ -3921,14 +4057,19 @@
         ctx.closePath();
         ctx.fill();
 
-        // Warm floor bounce reflection under active brazier
-        const floorBounce = ctx.createRadialGradient(h.x, STAGE.hearthY + 14, 4, h.x, STAGE.hearthY + 14, h.widthPx * 0.72);
-        floorBounce.addColorStop(0, `rgba(255, 132, 44, ${0.22 * intensity})`);
-        floorBounce.addColorStop(1, 'rgba(255, 80, 16, 0)');
-        ctx.fillStyle = floorBounce;
-        ctx.beginPath();
-        ctx.ellipse(h.x, STAGE.hearthY + 16, h.widthPx * 0.7, 14, 0, 0, Math.PI * 2);
-        ctx.fill();
+        // Warm floor bounce reflection under active brazier (cached glow sprite avoids per-frame gradient allocation)
+        if (renderCache.emberGlowSprite) {
+          const bounceW = h.widthPx * 1.44;
+          const prevAlpha = ctx.globalAlpha;
+          ctx.globalAlpha = Math.min(0.45, 0.36 * intensity);
+          ctx.drawImage(renderCache.emberGlowSprite, h.x - bounceW * 0.5, STAGE.hearthY, bounceW, 30);
+          ctx.globalAlpha = prevAlpha;
+        } else {
+          ctx.fillStyle = `rgba(255, 120, 36, ${0.18 * intensity})`;
+          ctx.beginPath();
+          ctx.ellipse(h.x, STAGE.hearthY + 16, h.widthPx * 0.7, 14, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         // Lightweight rising thermal distortion shimmer ribbons + convection haze arcs
         const isCompact = sim.view.cssW <= 900 || sim.view.cssH <= 540;
@@ -4030,14 +4171,17 @@
       }
 
       if (intensity > 0.02) {
-        const glowGrad = ctx.createRadialGradient(h.x, basinY + 8, 6, h.x, basinY + 8, basinW * 0.54);
-        glowGrad.addColorStop(0, `rgba(255, 212, 110, ${0.88 * intensity})`);
-        glowGrad.addColorStop(0.45, `rgba(255, 96, 26, ${0.70 * intensity})`);
-        glowGrad.addColorStop(1, 'rgba(180, 32, 6, 0)');
-        ctx.fillStyle = glowGrad;
-        ctx.beginPath();
-        ctx.ellipse(h.x, basinY + 8, basinW * 0.48, 12, 0, 0, Math.PI * 2);
-        ctx.fill();
+        if (renderCache.emberGlowSprite) {
+          const prevAlpha = ctx.globalAlpha;
+          ctx.globalAlpha = Math.min(0.95, intensity);
+          ctx.drawImage(renderCache.emberGlowSprite, h.x - basinW * 0.52, basinY - 6, basinW * 1.04, 28);
+          ctx.globalAlpha = prevAlpha;
+        } else {
+          ctx.fillStyle = `rgba(255, 130, 44, ${0.75 * intensity})`;
+          ctx.beginPath();
+          ctx.ellipse(h.x, basinY + 8, basinW * 0.48, 12, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       // Per-ember capture boundary brackets & remaining heat mini-meter
@@ -4365,14 +4509,16 @@
       const fadeIn = Math.min(1, (1 - lifeRatio) * 5 + 0.25);
       const alpha = lifeRatio * fadeIn * 0.88;
       const r = e.size * (0.55 + lifeRatio * 0.45);
-      const g = Math.round(90 + e.hueShift * 110);
-      ctx.fillStyle = `rgba(255, ${g}, 24, ${alpha})`;
+      const paletteIdx = Math.min(15, Math.max(0, (e.hueShift * 15) | 0));
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = EMBER_CORE_PALETTE[paletteIdx];
       ctx.beginPath();
       ctx.arc(e.x, e.y, r, 0, Math.PI * 2);
       ctx.fill();
 
       if (lifeRatio > 0.35 && e.size > 2.4) {
-        ctx.fillStyle = `rgba(255, 240, 185, ${alpha * 0.55})`;
+        ctx.globalAlpha = alpha * 0.55;
+        ctx.fillStyle = '#fff0b9';
         ctx.beginPath();
         ctx.arc(e.x, e.y, r * 0.45, 0, Math.PI * 2);
         ctx.fill();
@@ -4421,16 +4567,21 @@
       const scaleBoost = isDragging ? 1.12 : isHovered ? 1.05 : 1.0;
       const r = node.radius * scaleBoost;
 
-      // Thermal glow halo proportional to node temperature & active harvest
-      if (tempNorm > 0.12 && !node.shorted && !node.dampened) {
-        const pulse = 1 + 0.12 * Math.sin(node.pulsePhase * 2);
-        const halo = ctx.createRadialGradient(node.x, node.y, r * 0.5, node.x, node.y, r * (1.5 + tempNorm * 0.6) * pulse);
-        halo.addColorStop(0, `rgba(255, 196, 82, ${0.22 + tempNorm * 0.4})`);
-        halo.addColorStop(1, 'rgba(255, 130, 35, 0)');
-        ctx.fillStyle = halo;
-        ctx.beginPath();
-        ctx.arc(node.x, node.y, r * (1.5 + tempNorm * 0.6) * pulse, 0, Math.PI * 2);
-        ctx.fill();
+      // Thermal glow halo proportional to node temperature & active harvest (cached sprite blit)
+      if (tempNorm > 0.12 && !node.shorted && !node.dampened && getVfxLevel() >= 1) {
+        const pulse = isReducedMotionEffective() ? 1 : (1 + 0.12 * getAnimScale() * Math.sin(node.pulsePhase * 2));
+        const haloR = r * (1.55 + tempNorm * 0.65) * pulse;
+        if (renderCache.goldGlowSprite) {
+          const prevAlpha = ctx.globalAlpha;
+          ctx.globalAlpha = Math.min(0.85, 0.38 + tempNorm * 0.45);
+          ctx.drawImage(renderCache.goldGlowSprite, node.x - haloR, node.y - haloR, haloR * 2, haloR * 2);
+          ctx.globalAlpha = prevAlpha;
+        } else {
+          ctx.fillStyle = `rgba(255, 196, 82, ${0.14 + tempNorm * 0.2})`;
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, haloR * 0.78, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       if (node.selectPulse > 0.02 && !isReducedMotionEffective()) {
@@ -4481,31 +4632,25 @@
       ctx.ellipse(node.x, node.y + r * 0.32, r * 0.95, r * 0.78, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Outer bronze-copper metallic housing
-      const shellGrad = ctx.createRadialGradient(node.x - 6, node.y - 6, 3, node.x, node.y, r);
-      if (node.shorted) {
-        shellGrad.addColorStop(0, '#ff8270');
-        shellGrad.addColorStop(0.65, '#99221d');
-        shellGrad.addColorStop(1, '#3d0e0d');
-      } else if (isPos) {
-        shellGrad.addColorStop(0, '#fff0b8');
-        shellGrad.addColorStop(0.45, '#df7e2c');
-        shellGrad.addColorStop(0.82, '#874118');
-        shellGrad.addColorStop(1, '#4a210d');
+      // Outer bronze-copper metallic housing (pre-baked sprite cache)
+      const shellSprite = node.shorted
+        ? renderCache.nodeShellShort
+        : isPos
+          ? renderCache.nodeShellPos
+          : renderCache.nodeShellNeg;
+      if (shellSprite) {
+        ctx.drawImage(shellSprite, node.x - r, node.y - r, r * 2, r * 2);
       } else {
-        shellGrad.addColorStop(0, '#ccf7ff');
-        shellGrad.addColorStop(0.45, '#339bb3');
-        shellGrad.addColorStop(0.82, '#1d5666');
-        shellGrad.addColorStop(1, '#0e2c35');
+        ctx.fillStyle = node.shorted ? '#99221d' : isPos ? '#df7e2c' : '#339bb3';
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+        ctx.fill();
       }
-
-      ctx.fillStyle = shellGrad;
-      ctx.beginPath();
-      ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-      ctx.fill();
 
       ctx.strokeStyle = node.shorted ? '#ff6b57' : isPos ? '#ffd166' : '#7ce5f7';
       ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
       ctx.stroke();
 
       // Top-left brushed specular rim highlight & 4 corner bezel rivets
@@ -4533,16 +4678,20 @@
       }
 
       // Recessed inner dark dielectric core plate with non-color polarity shape cue
-      const coreGrad = ctx.createRadialGradient(node.x - 2, node.y - 2, 1, node.x, node.y, r * 0.56);
-      coreGrad.addColorStop(0, 'rgba(30, 22, 26, 0.92)');
-      coreGrad.addColorStop(1, 'rgba(10, 7, 10, 0.94)');
-      ctx.fillStyle = coreGrad;
-      ctx.beginPath();
-      ctx.arc(node.x, node.y, r * 0.55, 0, Math.PI * 2);
-      ctx.fill();
+      const coreR = r * 0.55;
+      if (renderCache.nodeCoreSprite) {
+        ctx.drawImage(renderCache.nodeCoreSprite, node.x - coreR, node.y - coreR, coreR * 2, coreR * 2);
+      } else {
+        ctx.fillStyle = 'rgba(18, 13, 16, 0.94)';
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, coreR, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.strokeStyle = node.shorted ? 'rgba(255, 107, 87, 0.45)' : isPos ? 'rgba(255, 209, 102, 0.35)' : 'rgba(124, 229, 247, 0.35)';
       ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, coreR, 0, Math.PI * 2);
       ctx.stroke();
 
       if (!isPos && !node.shorted) {
@@ -4819,21 +4968,18 @@
 
     ctx.save();
 
-    // Activation aura around door when receiving energy or unsealed
+    // Activation aura around door when receiving energy or unsealed (cached sprite blit)
     if (sim.doorPulse > 0.05 || chargeRatio >= 1 || openProgress > 0) {
-      const auraAlpha = chargeRatio >= 1 ? (0.36 + 0.08 * Math.sin(sim.time * 4.5)) : sim.doorPulse * 0.24;
-      const aura = ctx.createRadialGradient(
-        doorX + doorW * 0.5,
-        doorY + doorH * 0.5,
-        20,
-        doorX + doorW * 0.5,
-        doorY + doorH * 0.5,
-        doorW * 1.02
-      );
-      aura.addColorStop(0, `rgba(255, 224, 125, ${auraAlpha})`);
-      aura.addColorStop(1, 'rgba(255, 160, 40, 0)');
-      ctx.fillStyle = aura;
-      ctx.fillRect(doorX - 34, doorY - 34, doorW + 68, doorH + 68);
+      const auraAlpha = chargeRatio >= 1 ? (0.48 + 0.1 * Math.sin(sim.time * 4.5)) : Math.min(0.45, sim.doorPulse * 0.38);
+      if (renderCache.goldGlowSprite) {
+        const prevAlpha = ctx.globalAlpha;
+        ctx.globalAlpha = auraAlpha;
+        ctx.drawImage(renderCache.goldGlowSprite, doorX - 42, doorY - 42, doorW + 84, doorH + 84);
+        ctx.globalAlpha = prevAlpha;
+      } else {
+        ctx.fillStyle = `rgba(255, 224, 125, ${auraAlpha * 0.28})`;
+        ctx.fillRect(doorX - 24, doorY - 24, doorW + 48, doorH + 48);
+      }
     }
 
     // Door frame drop shadow & housing with bronze bevel trim
@@ -5261,7 +5407,7 @@
     if (sim.draggingNodeId !== null) return;
 
     const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
-    const pt = screenToWorld(e.clientX, e.clientY);
+    const pt = screenToWorld(e.clientX, e.clientY, true);
     sim.pointerWorld = pt;
 
     const hit = findNodeAt(pt.x, pt.y, isTouch);
@@ -5529,13 +5675,21 @@
   }
 
   // --------------------------------------------------------------------------
-  // UI Event Bindings
+  // UI Event Bindings & Lifecycle Cleanup
   // --------------------------------------------------------------------------
   let eventsBound = false;
   let resizeObserver = null;
   let resizeRafId = null;
+  const boundListeners = [];
+
+  function addTrackedListener(target, eventName, handler, options) {
+    if (!target || typeof target.addEventListener !== 'function') return;
+    target.addEventListener(eventName, handler, options);
+    boundListeners.push({ target, eventName, handler, options });
+  }
 
   function scheduleResize() {
+    invalidateCanvasRect();
     if (typeof requestAnimationFrame !== 'function') {
       resizeCanvas();
       return;
@@ -5564,39 +5718,90 @@
       handleBackgroundSuspend();
     } else {
       lastFrameTime = 0;
+      scheduleMainLoop();
     }
+  }
+
+  function handlePageShow() {
+    lastFrameTime = 0;
+    scheduleResize();
+    if (typeof document === 'undefined' || !document.hidden) {
+      scheduleMainLoop();
+    }
+  }
+
+  function cleanupRuntime() {
+    clearInputState();
+    if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafId);
+    }
+    rafId = null;
+    if (resizeRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(resizeRafId);
+    }
+    resizeRafId = null;
+    if (resizeObserver && typeof resizeObserver.disconnect === 'function') {
+      try { resizeObserver.disconnect(); } catch (_) {}
+    }
+    resizeObserver = null;
+    while (boundListeners.length > 0) {
+      const entry = boundListeners.pop();
+      if (entry.target && typeof entry.target.removeEventListener === 'function') {
+        try {
+          entry.target.removeEventListener(entry.eventName, entry.handler, entry.options);
+        } catch (_) {}
+      }
+    }
+    if (motionMediaQuery && onMotionChangeHandler) {
+      try {
+        if (typeof motionMediaQuery.removeEventListener === 'function') {
+          motionMediaQuery.removeEventListener('change', onMotionChangeHandler);
+        } else if (typeof motionMediaQuery.removeListener === 'function') {
+          motionMediaQuery.removeListener(onMotionChangeHandler);
+        }
+      } catch (_) {}
+    }
+    audio.suspend();
+    eventsBound = false;
   }
 
   function bindEvents() {
     if (eventsBound) return;
     eventsBound = true;
-    window.addEventListener('resize', resizeCanvas);
+    addTrackedListener(window, 'resize', resizeCanvas);
+    addTrackedListener(window, 'orientationchange', scheduleResize);
+    addTrackedListener(window, 'scroll', invalidateCanvasRect, { passive: true });
+    if (window.screen && window.screen.orientation && typeof window.screen.orientation.addEventListener === 'function') {
+      addTrackedListener(window.screen.orientation, 'change', scheduleResize);
+    }
     if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
-      window.visualViewport.addEventListener('resize', scheduleResize);
+      addTrackedListener(window.visualViewport, 'resize', scheduleResize);
     }
     if (typeof ResizeObserver === 'function' && dom.container && !resizeObserver) {
       resizeObserver = new ResizeObserver(() => scheduleResize());
       resizeObserver.observe(dom.container);
     }
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    addTrackedListener(window, 'keydown', onKeyDown);
+    addTrackedListener(window, 'keyup', onKeyUp);
 
     if (dom.canvas) {
-      dom.canvas.addEventListener('pointerdown', onPointerDown);
-      dom.canvas.addEventListener('lostpointercapture', onPointerUp);
-      dom.canvas.addEventListener('contextmenu', (e) => {
+      addTrackedListener(dom.canvas, 'pointerdown', onPointerDown);
+      addTrackedListener(dom.canvas, 'lostpointercapture', onPointerUp);
+      addTrackedListener(dom.canvas, 'contextmenu', (e) => {
         if (sim.state === STATES.PLAYING && typeof e.preventDefault === 'function') {
           e.preventDefault();
         }
       });
     }
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
-    window.addEventListener('blur', clearInputState);
-    window.addEventListener('pagehide', handleBackgroundSuspend);
+    addTrackedListener(window, 'pointermove', onPointerMove);
+    addTrackedListener(window, 'pointerup', onPointerUp);
+    addTrackedListener(window, 'pointercancel', onPointerUp);
+    addTrackedListener(window, 'blur', clearInputState);
+    addTrackedListener(window, 'pagehide', handleBackgroundSuspend);
+    addTrackedListener(window, 'pageshow', handlePageShow);
+    addTrackedListener(window, 'unload', cleanupRuntime);
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-      document.addEventListener('visibilitychange', handleVisibilityChange);
+      addTrackedListener(document, 'visibilitychange', handleVisibilityChange);
     }
 
     dom.levelCards.forEach((card) => {
@@ -5875,10 +6080,16 @@
   let rafId = null;
   let booted = false;
 
+  function scheduleMainLoop() {
+    if (rafId !== null || typeof requestAnimationFrame !== 'function') return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    rafId = requestAnimationFrame(mainLoop);
+  }
+
   function mainLoop(timestamp) {
+    rafId = null;
     if (typeof document !== 'undefined' && document.hidden) {
       lastFrameTime = 0;
-      rafId = requestAnimationFrame(mainLoop);
       return;
     }
     const safeTs = Number.isFinite(timestamp) ? timestamp : 0;
@@ -5901,7 +6112,7 @@
     update(dt);
     render();
 
-    rafId = requestAnimationFrame(mainLoop);
+    scheduleMainLoop();
   }
 
   // --------------------------------------------------------------------------
@@ -5934,9 +6145,7 @@
     setGameState(STATES.MENU);
     bindEvents();
     startIntroSequence();
-    if (rafId === null) {
-      rafId = requestAnimationFrame(mainLoop);
-    }
+    scheduleMainLoop();
   }
 
   boot();

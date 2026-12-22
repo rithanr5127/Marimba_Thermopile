@@ -171,6 +171,42 @@
     achFilterUnlocked: document.getElementById('ach-filter-unlocked'),
     achFilterLocked: document.getElementById('ach-filter-locked'),
     achievementsGrid: document.getElementById('achievements-grid'),
+    btnAnalytics: document.getElementById('btn-analytics'),
+    analyticsPanel: document.getElementById('analytics-panel'),
+    btnCloseAnalytics: document.getElementById('btn-close-analytics'),
+    btnAnalyticsDone: document.getElementById('btn-analytics-done'),
+    btnCompletionAnalytics: document.getElementById('btn-completion-analytics'),
+    anaGamesPlayed: document.getElementById('ana-games-played'),
+    anaPlaytime: document.getElementById('ana-playtime'),
+    anaWinLoss: document.getElementById('ana-win-loss'),
+    anaWinRate: document.getElementById('ana-win-rate'),
+    anaBestScore: document.getElementById('ana-best-score'),
+    anaBestGrade: document.getElementById('ana-best-grade'),
+    anaTotalEnergy: document.getElementById('ana-total-energy'),
+    anaHarvestRate: document.getElementById('ana-harvest-rate'),
+    anaShortsCount: document.getElementById('ana-shorts-count'),
+    anaStabilityLost: document.getElementById('ana-stability-lost'),
+    anaSynergyEff: document.getElementById('ana-synergy-eff'),
+    anaUptimeEff: document.getElementById('ana-uptime-eff'),
+    anaDonutFail: document.getElementById('ana-donut-fail'),
+    anaDonutWin: document.getElementById('ana-donut-win'),
+    anaDonutPct: document.getElementById('ana-donut-pct'),
+    anaL1Meta: document.getElementById('ana-l1-meta'),
+    anaL1Bar: document.getElementById('ana-l1-bar'),
+    anaL2Meta: document.getElementById('ana-l2-meta'),
+    anaL2Bar: document.getElementById('ana-l2-bar'),
+    anaEffSynergyVal: document.getElementById('ana-eff-synergy-val'),
+    anaEffSynergyBar: document.getElementById('ana-eff-synergy-bar'),
+    anaEffUptimeVal: document.getElementById('ana-eff-uptime-val'),
+    anaEffUptimeBar: document.getElementById('ana-eff-uptime-bar'),
+    anaEffCleanVal: document.getElementById('ana-eff-clean-val'),
+    anaEffCleanBar: document.getElementById('ana-eff-clean-bar'),
+    anaHistoryChart: document.getElementById('ana-history-chart'),
+    anaHistoryList: document.getElementById('ana-history-list'),
+    btnResetStats: document.getElementById('btn-reset-stats'),
+    statsResetConfirm: document.getElementById('stats-reset-confirm'),
+    btnConfirmResetStats: document.getElementById('btn-confirm-reset-stats'),
+    btnCancelResetStats: document.getElementById('btn-cancel-reset-stats'),
     levelCards: Array.from(document.querySelectorAll('.level-card'))
   };
 
@@ -1261,6 +1297,281 @@
   }
 
   // --------------------------------------------------------------------------
+  // Player Statistics & Performance Analytics (Persistent via localStorage)
+  // --------------------------------------------------------------------------
+  const STATS_STORAGE_KEY = 'marimba_thermopile_stats_v1';
+  const DONUT_CIRCUMFERENCE = 238.76;
+
+  function createDefaultStats() {
+    return {
+      gamesPlayed: 0,
+      completedRuns: 0,
+      failedRuns: 0,
+      bestScore: 0,
+      bestGrade: '',
+      totalPlaySeconds: 0,
+      activeHarvestSeconds: 0,
+      totalEnergyHarvested: 0,
+      synergyEnergyHarvested: 0,
+      shortsTriggered: 0,
+      stabilityLostTotal: 0,
+      levels: {
+        1: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
+        2: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 }
+      },
+      history: []
+    };
+  }
+
+  let statsStore = createDefaultStats();
+  let statsDirty = false;
+  let statsSaveTimer = 0;
+  const runMetrics = {
+    shorts: 0,
+    stabilityLost: 0
+  };
+
+  function loadStatsStore() {
+    statsStore = createDefaultStats();
+    const store = getSafeStorage();
+    if (!store || typeof store.getItem !== 'function') return;
+    try {
+      const raw = store.getItem(STATS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return;
+      for (const numKey of [
+        'gamesPlayed', 'completedRuns', 'failedRuns', 'bestScore',
+        'totalPlaySeconds', 'activeHarvestSeconds', 'totalEnergyHarvested',
+        'synergyEnergyHarvested', 'shortsTriggered', 'stabilityLostTotal'
+      ]) {
+        const val = Number(parsed[numKey]);
+        if (Number.isFinite(val) && val >= 0) {
+          statsStore[numKey] = val;
+        }
+      }
+      if (typeof parsed.bestGrade === 'string' && /^[SABCF]$/.test(parsed.bestGrade)) {
+        statsStore.bestGrade = parsed.bestGrade;
+      }
+      if (parsed.levels && typeof parsed.levels === 'object') {
+        for (const lvlKey of ['1', '2']) {
+          const src = parsed.levels[lvlKey];
+          if (!src || typeof src !== 'object') continue;
+          const dst = statsStore.levels[lvlKey];
+          for (const k of ['attempts', 'wins', 'fails', 'bestStability', 'bestScore']) {
+            const v = Number(src[k]);
+            if (Number.isFinite(v) && v >= 0) dst[k] = v;
+          }
+          if (src.bestTimeSec !== null && src.bestTimeSec !== undefined) {
+            const bt = Number(src.bestTimeSec);
+            if (Number.isFinite(bt) && bt >= 0) dst.bestTimeSec = bt;
+          }
+        }
+      }
+      if (Array.isArray(parsed.history)) {
+        const valid = [];
+        for (let i = 0; i < parsed.history.length && valid.length < 10; i++) {
+          const item = parsed.history[i];
+          if (!item || typeof item !== 'object') continue;
+          const lvl = Number(item.level) === 2 ? 2 : 1;
+          const won = Boolean(item.won);
+          const energy = Math.max(0, safeFinite(Number(item.energy), 0));
+          const target = Math.max(1, safeFinite(Number(item.target), lvl === 2 ? 180 : 100));
+          const stability = Math.max(0, Math.min(100, safeFinite(Number(item.stability), 0)));
+          const timeSec = Math.max(0, safeFinite(Number(item.timeSec), 0));
+          const score = Math.max(0, Math.round(safeFinite(Number(item.score), 0)));
+          const shorts = Math.max(0, Math.round(safeFinite(Number(item.shorts), 0)));
+          valid.push({ level: lvl, won, energy, target, stability, timeSec, score, shorts });
+        }
+        statsStore.history = valid;
+      }
+    } catch (_) {}
+  }
+
+  function saveStatsStore() {
+    statsDirty = false;
+    statsSaveTimer = 0;
+    const store = getSafeStorage();
+    if (!store || typeof store.setItem !== 'function') return;
+    try {
+      store.setItem(STATS_STORAGE_KEY, JSON.stringify(statsStore));
+    } catch (_) {}
+  }
+
+  function formatDurationMMSS(totalSec) {
+    const safeSec = Math.max(0, Math.floor(safeFinite(totalSec, 0)));
+    const mins = Math.floor(safeSec / 60);
+    const secs = safeSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function updateAnalyticsUI() {
+    const totalFinished = statsStore.completedRuns + statsStore.failedRuns;
+    const winRate = totalFinished > 0 ? Math.round((statsStore.completedRuns / totalFinished) * 100) : 0;
+    const avgHarvestRate = statsStore.totalPlaySeconds > 0.1
+      ? statsStore.totalEnergyHarvested / statsStore.totalPlaySeconds
+      : 0;
+    const synergyEff = statsStore.totalEnergyHarvested > 0.05
+      ? Math.min(100, Math.round((statsStore.synergyEnergyHarvested / statsStore.totalEnergyHarvested) * 100))
+      : 0;
+    const uptimeEff = statsStore.totalPlaySeconds > 0.1
+      ? Math.min(100, Math.round((statsStore.activeHarvestSeconds / statsStore.totalPlaySeconds) * 100))
+      : 0;
+    const cleanRuns = statsStore.history.filter((r) => r.won && r.shorts === 0).length;
+    const cleanPct = statsStore.history.length > 0
+      ? Math.round((cleanRuns / statsStore.history.length) * 100)
+      : 0;
+
+    if (dom.anaGamesPlayed) dom.anaGamesPlayed.textContent = String(Math.round(statsStore.gamesPlayed));
+    if (dom.anaPlaytime) dom.anaPlaytime.textContent = `${formatDurationMMSS(statsStore.totalPlaySeconds)} total`;
+    if (dom.anaWinLoss) dom.anaWinLoss.textContent = `${statsStore.completedRuns} / ${statsStore.failedRuns}`;
+    if (dom.anaWinRate) dom.anaWinRate.textContent = `${winRate}% win rate`;
+    if (dom.anaBestScore) dom.anaBestScore.textContent = String(Math.round(statsStore.bestScore));
+    if (dom.anaBestGrade) {
+      dom.anaBestGrade.textContent = statsStore.bestGrade ? `Grade ${statsStore.bestGrade}` : 'No grade yet';
+    }
+    if (dom.anaTotalEnergy) dom.anaTotalEnergy.textContent = `${Math.round(statsStore.totalEnergyHarvested)} TH`;
+    if (dom.anaHarvestRate) dom.anaHarvestRate.textContent = `${avgHarvestRate.toFixed(1)} TH/s avg`;
+    if (dom.anaShortsCount) dom.anaShortsCount.textContent = String(Math.round(statsStore.shortsTriggered));
+    if (dom.anaStabilityLost) dom.anaStabilityLost.textContent = `${Math.round(statsStore.stabilityLostTotal)}% stability lost`;
+    if (dom.anaSynergyEff) dom.anaSynergyEff.textContent = `${synergyEff}%`;
+    if (dom.anaUptimeEff) dom.anaUptimeEff.textContent = `${uptimeEff}% harvest uptime`;
+
+    if (dom.anaDonutPct) dom.anaDonutPct.textContent = `${winRate}%`;
+    if (dom.anaDonutFail) {
+      const failOffset = totalFinished > 0 && statsStore.failedRuns > 0 ? 0 : DONUT_CIRCUMFERENCE;
+      setAriaAttr(dom.anaDonutFail, 'stroke-dashoffset', failOffset.toFixed(2));
+    }
+    if (dom.anaDonutWin) {
+      const winRatio = totalFinished > 0 ? statsStore.completedRuns / totalFinished : 0;
+      const winOffset = DONUT_CIRCUMFERENCE * (1 - winRatio);
+      setAriaAttr(dom.anaDonutWin, 'stroke-dashoffset', winOffset.toFixed(2));
+    }
+
+    const l1 = statsStore.levels['1'];
+    const l2 = statsStore.levels['2'];
+    const l1Pct = l1.attempts > 0 ? Math.min(100, Math.round((l1.wins / l1.attempts) * 100)) : 0;
+    const l2Pct = l2.attempts > 0 ? Math.min(100, Math.round((l2.wins / l2.attempts) * 100)) : 0;
+    if (dom.anaL1Meta) {
+      const bestT1 = l1.bestTimeSec !== null ? formatDurationMMSS(l1.bestTimeSec) : '--';
+      dom.anaL1Meta.textContent = `${l1.wins}W / ${l1.attempts}A · Best ${bestT1}`;
+    }
+    if (dom.anaL1Bar) dom.anaL1Bar.style.width = `${l1Pct}%`;
+    if (dom.anaL2Meta) {
+      const bestT2 = l2.bestTimeSec !== null ? formatDurationMMSS(l2.bestTimeSec) : '--';
+      dom.anaL2Meta.textContent = `${l2.wins}W / ${l2.attempts}A · Best ${bestT2}`;
+    }
+    if (dom.anaL2Bar) dom.anaL2Bar.style.width = `${l2Pct}%`;
+
+    if (dom.anaEffSynergyVal) dom.anaEffSynergyVal.textContent = `${synergyEff}%`;
+    if (dom.anaEffSynergyBar) dom.anaEffSynergyBar.style.width = `${synergyEff}%`;
+    if (dom.anaEffUptimeVal) dom.anaEffUptimeVal.textContent = `${uptimeEff}%`;
+    if (dom.anaEffUptimeBar) dom.anaEffUptimeBar.style.width = `${uptimeEff}%`;
+    if (dom.anaEffCleanVal) dom.anaEffCleanVal.textContent = `${cleanPct}%`;
+    if (dom.anaEffCleanBar) dom.anaEffCleanBar.style.width = `${cleanPct}%`;
+
+    if (dom.anaHistoryChart && typeof dom.anaHistoryChart.replaceChildren === 'function' &&
+        typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      if (statsStore.history.length === 0) {
+        const empty = document.createElement('span');
+        empty.className = 'ana-chart-empty';
+        empty.textContent = 'Play a chamber to populate run telemetry';
+        dom.anaHistoryChart.replaceChildren(empty);
+      } else {
+        const ordered = statsStore.history.slice().reverse();
+        let maxScore = 1;
+        for (let i = 0; i < ordered.length; i++) {
+          if (ordered[i].score > maxScore) maxScore = ordered[i].score;
+        }
+        const cols = ordered.map((run) => {
+          const col = document.createElement('div');
+          col.className = `ana-chart-col ${run.won ? 'win' : 'fail'}`;
+          const hPct = Math.max(14, Math.min(100, Math.round((run.score / maxScore) * 100)));
+          col.style.height = `${hPct}%`;
+          col.title = `Level 0${run.level} · ${run.won ? 'Victory' : 'Collapse'} · ${run.score} pts`;
+          return col;
+        });
+        dom.anaHistoryChart.replaceChildren(...cols);
+      }
+    }
+
+    if (dom.anaHistoryList && typeof dom.anaHistoryList.replaceChildren === 'function' &&
+        typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      if (statsStore.history.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'ana-chart-empty';
+        empty.textContent = 'No completed or failed chamber attempts recorded yet.';
+        dom.anaHistoryList.replaceChildren(empty);
+      } else {
+        const rows = statsStore.history.map((run) => {
+          const row = document.createElement('div');
+          row.className = 'ana-run-row';
+
+          const badge = document.createElement('span');
+          badge.className = `ana-run-badge ${run.won ? 'win' : 'fail'}`;
+          badge.textContent = run.won ? 'WIN' : 'FAIL';
+
+          const lvl = document.createElement('span');
+          lvl.textContent = `Chamber 0${run.level}`;
+
+          const en = document.createElement('span');
+          en.textContent = `${Math.round(run.energy)}/${run.target} TH`;
+
+          const stab = document.createElement('span');
+          stab.textContent = `${Math.round(run.stability)}% STAB`;
+
+          const meta = document.createElement('span');
+          meta.textContent = `${formatDurationMMSS(run.timeSec)} · ${run.score} pts`;
+
+          row.appendChild(badge);
+          row.appendChild(lvl);
+          row.appendChild(en);
+          row.appendChild(stab);
+          row.appendChild(meta);
+          return row;
+        });
+        dom.anaHistoryList.replaceChildren(...rows);
+      }
+    }
+  }
+
+  function openAnalyticsModal() {
+    if (sim.state === STATES.PLAYING || sim.state === STATES.PAUSED) return;
+    lastFocusBeforeModal = typeof document !== 'undefined' ? document.activeElement : null;
+    if (dom.statsResetConfirm) dom.statsResetConfirm.classList.add('hidden');
+    updateAnalyticsUI();
+    if (dom.analyticsPanel) {
+      dom.analyticsPanel.classList.remove('hidden');
+      setAriaAttr(dom.analyticsPanel, 'aria-hidden', false);
+      safeFocus(dom.btnCloseAnalytics);
+      announce('Player statistics and analytics opened');
+    }
+  }
+
+  function closeAnalyticsModal() {
+    if (dom.statsResetConfirm) dom.statsResetConfirm.classList.add('hidden');
+    if (dom.analyticsPanel) {
+      dom.analyticsPanel.classList.add('hidden');
+      setAriaAttr(dom.analyticsPanel, 'aria-hidden', true);
+    }
+    announce('Player statistics and analytics closed');
+    if (lastFocusBeforeModal) {
+      safeFocus(lastFocusBeforeModal);
+      lastFocusBeforeModal = null;
+    }
+  }
+
+  function resetPlayerStats() {
+    statsStore = createDefaultStats();
+    runMetrics.shorts = 0;
+    runMetrics.stabilityLost = 0;
+    saveStatsStore();
+    if (dom.statsResetConfirm) dom.statsResetConfirm.classList.add('hidden');
+    updateAnalyticsUI();
+    announce('Player statistics reset');
+  }
+
+  // --------------------------------------------------------------------------
   // Initialization & Level Loading
   // --------------------------------------------------------------------------
   function initAmbientBackdrop() {
@@ -1313,6 +1624,8 @@
     sim.dampenerPhaseState = 'TELEGRAPH';
     sim.lastHudKey = '';
     currentDampenerStreak = 0;
+    runMetrics.shorts = 0;
+    runMetrics.stabilityLost = 0;
 
     // Precompute column X positions once per level load
     sim.colPositions = [];
@@ -1330,6 +1643,7 @@
         index: r,
         y: getRailY(r, cfg.railCount),
         shorted: false,
+        wasShorted: false,
         synergy: false,
         deltaT: 0,
         resonanceFlash: 0,
@@ -1511,6 +1825,10 @@
       dom.achievementsPanel.classList.add('hidden');
       setAriaAttr(dom.achievementsPanel, 'aria-hidden', true);
     }
+    if (nextState === STATES.PLAYING && dom.analyticsPanel) {
+      dom.analyticsPanel.classList.add('hidden');
+      setAriaAttr(dom.analyticsPanel, 'aria-hidden', true);
+    }
 
     const prevState = sim.state;
     sim.state = nextState;
@@ -1575,7 +1893,18 @@
       dom.achievementsPanel.classList.add('hidden');
       setAriaAttr(dom.achievementsPanel, 'aria-hidden', true);
     }
+    if (dom.analyticsPanel) {
+      dom.analyticsPanel.classList.add('hidden');
+      setAriaAttr(dom.analyticsPanel, 'aria-hidden', true);
+    }
     loadLevel(levelIdx);
+    const lvlKey = String(Number(sim.level.code));
+    statsStore.gamesPlayed++;
+    if (statsStore.levels[lvlKey]) {
+      statsStore.levels[lvlKey].attempts++;
+    }
+    saveStatsStore();
+    updateAnalyticsUI();
     setGameState(STATES.PLAYING);
     announce(`Level ${sim.level.code} ${sim.level.name} started. Target ${sim.level.energyTarget} TH.`);
     audio.playMarimba(0, sim.level.railCount, 0.12, 0);
@@ -1707,6 +2036,49 @@
       }
       audio.playDefeatTone();
     }
+
+    // Record real run outcome, score & completion history
+    const lvlKey = String(lvlNum);
+    const runScore = won
+      ? Math.round(energyTarget * 10 + finalStabilityPct * 6 + Math.max(0, 120 - sim.elapsedPlayTime) * 4)
+      : Math.round(sim.doorEnergy * 5);
+    const runGrade = won
+      ? (finalStabilityPct >= 95 && sim.elapsedPlayTime <= 35 ? 'S' : (finalStabilityPct >= 80 ? 'A' : (finalStabilityPct >= 60 ? 'B' : 'C')))
+      : 'F';
+    if (won) statsStore.completedRuns++;
+    else statsStore.failedRuns++;
+    if (runScore > statsStore.bestScore) {
+      statsStore.bestScore = runScore;
+      statsStore.bestGrade = runGrade;
+    } else if (!statsStore.bestGrade) {
+      statsStore.bestGrade = runGrade;
+    }
+    const lvlEntry = statsStore.levels[lvlKey];
+    if (lvlEntry) {
+      if (won) {
+        lvlEntry.wins++;
+        if (lvlEntry.bestTimeSec === null || sim.elapsedPlayTime < lvlEntry.bestTimeSec) {
+          lvlEntry.bestTimeSec = sim.elapsedPlayTime;
+        }
+      } else {
+        lvlEntry.fails++;
+      }
+      if (finalStabilityRounded > lvlEntry.bestStability) lvlEntry.bestStability = finalStabilityRounded;
+      if (runScore > lvlEntry.bestScore) lvlEntry.bestScore = runScore;
+    }
+    statsStore.history.unshift({
+      level: lvlNum,
+      won,
+      energy: won ? energyTarget : sim.doorEnergy,
+      target: energyTarget,
+      stability: finalStabilityRounded,
+      timeSec: sim.elapsedPlayTime,
+      score: runScore,
+      shorts: runMetrics.shorts
+    });
+    if (statsStore.history.length > 10) statsStore.history.length = 10;
+    saveStatsStore();
+    updateAnalyticsUI();
   }
 
   function updateHUD() {
@@ -1987,6 +2359,12 @@
       // Charge-contact restriction: two identically charged nodes on the same rail
       rail.shorted = posCount >= 2 || negCount >= 2;
       rail.synergy = !rail.shorted && posCount === 1 && negCount === 1;
+      if (sim.state === STATES.PLAYING && rail.shorted && !rail.wasShorted) {
+        statsStore.shortsTriggered++;
+        runMetrics.shorts++;
+        statsDirty = true;
+      }
+      rail.wasShorted = rail.shorted;
 
       if (rail.synergy && firstNode && secondNode) {
         rail.deltaT = Math.abs(firstNode.temperature - secondNode.temperature);
@@ -2345,6 +2723,7 @@
     const energyTarget = Math.max(1, safeFinite(cfg.energyTarget, 100));
     sim.doorEnergy = Math.max(0, Math.min(energyTarget, safeFinite(sim.doorEnergy, 0)));
     let totalHarvestedThisFrame = 0;
+    let synergyHarvestedThisFrame = 0;
     let dampenerHits = 0;
 
     for (const node of sim.nodes) {
@@ -2395,6 +2774,7 @@
           node.energy = Math.max(0, node.energy + harvested);
           node.harvestRate = Math.max(0, safeFinite(harvested / Math.max(0.0001, dt), 0));
           totalHarvestedThisFrame += harvested;
+          if (railObj.synergy) synergyHarvestedThisFrame += harvested;
 
           node.emitTimer = Math.min(2, node.emitTimer + dt * (railObj.synergy ? 8.5 : 5.5));
           if (node.emitTimer >= 1) {
@@ -2410,10 +2790,15 @@
     sim.networkHarvestRate = totalHarvestedThisFrame > 0
       ? Math.max(0, safeFinite(totalHarvestedThisFrame / Math.max(0.0001, dt), 0))
       : 0;
+    statsStore.totalPlaySeconds += dt;
+    statsDirty = true;
     if (totalHarvestedThisFrame > 0) {
       sim.doorEnergy = Math.min(energyTarget, sim.doorEnergy + totalHarvestedThisFrame);
       achStore.progress.cumulativeEnergy += totalHarvestedThisFrame;
       achDirty = true;
+      statsStore.activeHarvestSeconds += dt;
+      statsStore.totalEnergyHarvested += totalHarvestedThisFrame;
+      statsStore.synergyEnergyHarvested += synergyHarvestedThisFrame;
     }
 
     // Track harmonic thermocouple, multi-rail synergy & achievement unlocks
@@ -2438,6 +2823,12 @@
         saveAchievementStore();
       }
     }
+    if (statsDirty) {
+      statsSaveTimer += dt;
+      if (statsSaveTimer >= 0.5) {
+        saveStatsStore();
+      }
+    }
     if (energyTarget - sim.doorEnergy <= 1e-4) {
       sim.doorEnergy = energyTarget;
     }
@@ -2459,6 +2850,12 @@
         ? Math.min(32, shortDrain + Math.min(6, dampenerDrain * 0.4))
         : Math.min(24, dampenerDrain);
       sim.stability = Math.max(0, Math.min(100, baseStability - combinedDrain * dt));
+      const stabLoss = Math.max(0, baseStability - sim.stability);
+      if (stabLoss > 0) {
+        statsStore.stabilityLostTotal += stabLoss;
+        runMetrics.stabilityLost += stabLoss;
+        statsDirty = true;
+      }
       if (shortDrain > 0 && dampenerDrain > 0) {
         sim.lastStabilityPenaltyCause = 'both';
       } else if (shortDrain > 0) {
@@ -4461,6 +4858,15 @@
       return;
     }
 
+    const analyticsOpen = dom.analyticsPanel && !dom.analyticsPanel.classList.contains('hidden');
+    if (analyticsOpen) {
+      if (!e.repeat && e.key === 'Escape') {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        closeAnalyticsModal();
+      }
+      return;
+    }
+
     const instructionsOpen = dom.instructionsPanel && !dom.instructionsPanel.classList.contains('hidden');
     if (instructionsOpen) {
       if (!e.repeat && (e.key === 'Escape' || e.key === 'h' || e.key === 'H')) {
@@ -4609,6 +5015,8 @@
     clearInputState();
     lastFrameTime = 0;
     audio.suspend();
+    if (achDirty) saveAchievementStore();
+    if (statsDirty) saveStatsStore();
     if (sim.state === STATES.PLAYING) {
       setGameState(STATES.PAUSED);
       announce('Simulation paused while page was hidden');
@@ -4713,6 +5121,42 @@
       if (sim.state !== STATES.WIN && sim.state !== STATES.LOSE) return;
       audio.playUiClick();
       openAchievementsModal();
+    });
+    onClick(dom.btnAnalytics, () => {
+      if (sim.state !== STATES.MENU) return;
+      audio.unlock();
+      audio.playUiClick();
+      openAnalyticsModal();
+    });
+    onClick(dom.btnCloseAnalytics, () => {
+      audio.playUiClick();
+      closeAnalyticsModal();
+    });
+    onClick(dom.btnAnalyticsDone, () => {
+      audio.playUiClick();
+      closeAnalyticsModal();
+    });
+    onClick(dom.btnCompletionAnalytics, () => {
+      if (sim.state !== STATES.WIN && sim.state !== STATES.LOSE) return;
+      audio.playUiClick();
+      openAnalyticsModal();
+    });
+    onClick(dom.btnResetStats, () => {
+      audio.playUiClick();
+      if (dom.statsResetConfirm) {
+        dom.statsResetConfirm.classList.remove('hidden');
+        safeFocus(dom.btnCancelResetStats);
+      }
+    });
+    onClick(dom.btnCancelResetStats, () => {
+      audio.playUiClick();
+      if (dom.statsResetConfirm) dom.statsResetConfirm.classList.add('hidden');
+      safeFocus(dom.btnResetStats);
+    });
+    onClick(dom.btnConfirmResetStats, () => {
+      audio.playUiClick();
+      resetPlayerStats();
+      safeFocus(dom.btnResetStats);
     });
 
     onClick(dom.btnCloseInstructions, () => {
@@ -4835,8 +5279,14 @@
       dom.achievementsPanel.classList.add('hidden');
       setAriaAttr(dom.achievementsPanel, 'aria-hidden', true);
     }
+    if (dom.analyticsPanel) {
+      dom.analyticsPanel.classList.add('hidden');
+      setAriaAttr(dom.analyticsPanel, 'aria-hidden', true);
+    }
     loadAchievementStore();
+    loadStatsStore();
     updateAchievementUI();
+    updateAnalyticsUI();
     resizeCanvas();
     initAmbientBackdrop();
     loadLevel(0);

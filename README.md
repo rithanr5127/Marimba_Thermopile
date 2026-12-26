@@ -123,9 +123,9 @@ Then open `http://localhost:8080` in your browser.
 
 ## Testing Information
 
-Automated verification was run with Node.js (`v24.18.0`) syntax validation (`node --check game.js`) and **25 headless VM DOM/Canvas/Web Audio verification suites** covering:
+Automated verification was run with Node.js (`v24.18.0`) syntax validation (`node --check game.js`) and **30 headless VM DOM/Canvas/Web Audio verification suites** plus static HTML/CSS/JS ID and local HTTP serving checks covering:
 
-- Full HTML/JS DOM wiring audit (`150`+ IDs, `43` buttons, `0` unwired buttons, `6` modal dialogs) and complete end-to-end Level 01 (`100 TH`), Level 02 (`180 TH`), Level 03 (`230 TH`), Level 04 (`280 TH`), and Level 05 (`340 TH`) playthroughs, pauses, restarts, short collapses, and ember exhaustion defeats
+- Full HTML/JS DOM wiring audit (`136` HTML IDs, `124` JS `getElementById` calls, `0` missing DOM elements, `0` CSS brace imbalances) and complete end-to-end Level 01 (`100 TH`), Level 02 (`180 TH`), Level 03 (`230 TH`), Level 04 (`280 TH`), and Level 05 (`340 TH`) playthroughs, human-paced campaign balancing (`27%`–`46%` spare ember heat reserve across Levels 01–05), pauses, restarts, short collapses, and ember exhaustion defeats
 - Six-node / five-rail positioning, slot collision checks, symmetric directional hopping, touch dragging, and mid-drag polarity flipping
 - Charge-contact shorts, opposite-charge synergy, ember heat conservation, synchronized & counter-harmonic ember migration, thermal vent pulse harvest reduction/recovery, thermal surge cycles, `76 BPM` Level 02 dampeners (`30 / 60 / 120` FPS), `84 BPM` staggered Level 03 dampeners, `92 BPM` alternating Level 04 dampeners, and `100 BPM` overlapping Level 05 waves
 - Achievements (`12/12` across Levels 01–05 + Grand Chambers Master), dynamic 5-level player statistics/analytics (`localStorage` backward-compatible persistence & reset), dynamic level selection cards & sequential `01 → 02 → 03 → 04 → 05` progression bounds, cinematics/door celebration, settings & accessibility (`localStorage`, high contrast, touch assist, OS reduced-motion), multi-device optimization (`7` form factors, `0` idle hidden-tab `rAF`, `0` pointermove layout reads, `unload` listener cleanup), Web Audio polyphony/volume routing, and viewport layout across `8` resolutions

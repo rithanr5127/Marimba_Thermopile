@@ -402,9 +402,9 @@
 
   function buildLevelSelectionCards() {
     if (!dom.levelCardsContainer ||
-        typeof dom.levelCardsContainer.replaceChildren !== 'function' ||
-        typeof document === 'undefined' ||
-        typeof document.createElement !== 'function') {
+      typeof dom.levelCardsContainer.replaceChildren !== 'function' ||
+      typeof document === 'undefined' ||
+      typeof document.createElement !== 'function') {
       return;
     }
 
@@ -605,7 +605,7 @@
         }
         if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
           const res = this.ctx.resume();
-          if (res && typeof res.catch === 'function') res.catch(() => {});
+          if (res && typeof res.catch === 'function') res.catch(() => { });
         }
       } catch (_) {
         this.ctx = null;
@@ -618,9 +618,9 @@
       try {
         if (this.ctx && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
           const res = this.ctx.suspend();
-          if (res && typeof res.catch === 'function') res.catch(() => {});
+          if (res && typeof res.catch === 'function') res.catch(() => { });
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     syncMuteControls() {
@@ -639,7 +639,7 @@
         if (this.masterGain && this.masterGain.gain && this.ctx) {
           this.masterGain.gain.setValueAtTime(this.enabled ? this.masterVolume : 0, this.ctx.currentTime || 0);
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     setMasterVolume(norm) {
@@ -742,8 +742,8 @@
         osc.connect(gain);
         gain.connect(dest);
         osc.onended = () => {
-          try { if (typeof osc.disconnect === 'function') osc.disconnect(); } catch (_) {}
-          try { if (typeof gain.disconnect === 'function') gain.disconnect(); } catch (_) {}
+          try { if (typeof osc.disconnect === 'function') osc.disconnect(); } catch (_) { }
+          try { if (typeof gain.disconnect === 'function') gain.disconnect(); } catch (_) { }
         };
         osc.start(audioNow);
         osc.stop(stopAt);
@@ -1105,7 +1105,7 @@
       } else if (motionMediaQuery && typeof motionMediaQuery.addListener === 'function') {
         motionMediaQuery.addListener(onMotionChangeHandler);
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const SETTINGS_KEY = 'marimba_thermopile_settings_v1';
@@ -1195,7 +1195,7 @@
             if (typeof parsed.showKeyHints === 'boolean') next.showKeyHints = parsed.showKeyHints;
           }
         }
-      } catch (_) {}
+      } catch (_) { }
     }
     settingsStore = next;
   }
@@ -1204,7 +1204,7 @@
     if (typeof localStorage === 'undefined') return;
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settingsStore));
-    } catch (_) {}
+    } catch (_) { }
   }
 
   function updateSettingsUI() {
@@ -1317,7 +1317,7 @@
 
   function getRailY(railIndex, railCount) {
     if (renderCache.railYsCount === railCount &&
-        Number.isInteger(railIndex) && railIndex >= 0 && railIndex < railCount) {
+      Number.isInteger(railIndex) && railIndex >= 0 && railIndex < railCount) {
       return renderCache.railYs[railIndex];
     }
     if (railCount <= 1) return (STAGE.top + STAGE.bottom) * 0.5;
@@ -1350,7 +1350,7 @@
     if (dom.canvas) {
       dom.canvas.style.cursor = 'default';
       if (pointerId !== null && typeof dom.canvas.releasePointerCapture === 'function') {
-        try { dom.canvas.releasePointerCapture(pointerId); } catch (_) {}
+        try { dom.canvas.releasePointerCapture(pointerId); } catch (_) { }
       }
     }
     if (node) {
@@ -1412,8 +1412,8 @@
     if (!dom.canvas || typeof dom.canvas.getBoundingClientRect !== 'function') return null;
     const rect = dom.canvas.getBoundingClientRect();
     if (rect && Number.isFinite(rect.left) && Number.isFinite(rect.top) &&
-        Number.isFinite(rect.width) && Number.isFinite(rect.height) &&
-        rect.width > 0 && rect.height > 0) {
+      Number.isFinite(rect.width) && Number.isFinite(rect.height) &&
+      rect.width > 0 && rect.height > 0) {
       sim.view.canvasRect = {
         left: rect.left,
         top: rect.top,
@@ -1653,7 +1653,7 @@
     try {
       if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
       if (typeof globalThis !== 'undefined' && globalThis.localStorage) return globalThis.localStorage;
-    } catch (_) {}
+    } catch (_) { }
     return null;
   }
 
@@ -1683,10 +1683,10 @@
     if (achStore.unlocked.foundry_tamer) achStore.progress.level4Wins = Math.max(achStore.progress.level4Wins, 1);
     if (achStore.unlocked.crucible_conqueror) achStore.progress.level5Wins = Math.max(achStore.progress.level5Wins, 1);
     if (achStore.progress.level1Wins >= 1 &&
-        achStore.progress.level2Wins >= 1 &&
-        achStore.progress.level3Wins >= 1 &&
-        achStore.progress.level4Wins >= 1 &&
-        achStore.progress.level5Wins >= 1) {
+      achStore.progress.level2Wins >= 1 &&
+      achStore.progress.level3Wins >= 1 &&
+      achStore.progress.level4Wins >= 1 &&
+      achStore.progress.level5Wins >= 1) {
       achStore.progress.allLevelsCleared = Math.max(achStore.progress.allLevelsCleared, 1);
     }
   }
@@ -1724,7 +1724,7 @@
           }
         }
       }
-    } catch (_) {}
+    } catch (_) { }
     syncAllLevelsAchievementProgress();
     computeAchievementScore();
   }
@@ -1740,7 +1740,7 @@
         progress: achStore.progress,
         score: achStore.score
       }));
-    } catch (_) {}
+    } catch (_) { }
   }
 
   function pushAchievementToast(def) {
@@ -1851,7 +1851,7 @@
     }
 
     if (!dom.achievementsGrid || typeof dom.achievementsGrid.replaceChildren !== 'function' ||
-        typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      typeof document === 'undefined' || typeof document.createElement !== 'function') {
       return;
     }
 
@@ -2022,9 +2022,9 @@
 
   function buildAnalyticsLevelRows() {
     if (!dom.anaLevelBars ||
-        typeof dom.anaLevelBars.replaceChildren !== 'function' ||
-        typeof document === 'undefined' ||
-        typeof document.createElement !== 'function') {
+      typeof dom.anaLevelBars.replaceChildren !== 'function' ||
+      typeof document === 'undefined' ||
+      typeof document.createElement !== 'function') {
       return;
     }
 
@@ -2121,7 +2121,7 @@
         }
         statsStore.history = valid;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   function saveStatsStore() {
@@ -2131,7 +2131,7 @@
     if (!store || typeof store.setItem !== 'function') return;
     try {
       store.setItem(STATS_STORAGE_KEY, JSON.stringify(statsStore));
-    } catch (_) {}
+    } catch (_) { }
   }
 
   function formatDurationMMSS(totalSec) {
@@ -2214,7 +2214,7 @@
     if (dom.anaEffCleanBar) dom.anaEffCleanBar.style.width = `${cleanPct}%`;
 
     if (dom.anaHistoryChart && typeof dom.anaHistoryChart.replaceChildren === 'function' &&
-        typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      typeof document !== 'undefined' && typeof document.createElement === 'function') {
       if (statsStore.history.length === 0) {
         const empty = document.createElement('span');
         empty.className = 'ana-chart-empty';
@@ -2231,7 +2231,7 @@
           col.className = `ana-chart-col ${run.won ? 'win' : 'fail'}`;
           const hPct = Math.max(14, Math.min(100, Math.round((run.score / maxScore) * 100)));
           col.style.height = `${hPct}%`;
-          col.title = `Level 0${run.level} · ${run.won ? 'Victory' : 'Collapse'} · ${run.score} pts`;
+          col.title = `Level ${String(run.level).padStart(2, '0')} · ${run.won ? 'Victory' : 'Collapse'} · ${run.score} pts`;
           return col;
         });
         dom.anaHistoryChart.replaceChildren(...cols);
@@ -2239,7 +2239,7 @@
     }
 
     if (dom.anaHistoryList && typeof dom.anaHistoryList.replaceChildren === 'function' &&
-        typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      typeof document !== 'undefined' && typeof document.createElement === 'function') {
       if (statsStore.history.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'ana-chart-empty';
@@ -2255,7 +2255,7 @@
           badge.textContent = run.won ? 'WIN' : 'FAIL';
 
           const lvl = document.createElement('span');
-          lvl.textContent = `Chamber 0${run.level}`;
+          lvl.textContent = `Chamber ${String(run.level).padStart(2, '0')}`;
 
           const en = document.createElement('span');
           en.textContent = `${Math.round(run.energy)}/${run.target} TH`;
@@ -2497,7 +2497,7 @@
         ? 'foundry'
         : (cfg.galleryTheme ? 'gallery' : 'amphitheater');
     if (renderCache.staticRailCount !== cfg.railCount ||
-        renderCache.staticTheme !== expectedTheme) {
+      renderCache.staticTheme !== expectedTheme) {
       renderCache.staticDirty = true;
     }
 
@@ -2792,7 +2792,7 @@
       return false;
     }
     if ((sim.state === STATES.WIN || sim.state === STATES.LOSE) &&
-        nextState === STATES.PLAYING && sim.sessionEnded) {
+      nextState === STATES.PLAYING && sim.sessionEnded) {
       return false;
     }
 
@@ -2846,6 +2846,9 @@
     if (dom.nodeStrip) dom.nodeStrip.classList.toggle('hidden', nextState !== STATES.PLAYING);
     if (dom.hudFooter) {
       dom.hudFooter.classList.toggle('hidden', nextState !== STATES.PLAYING || !settingsStore.showKeyHints);
+    }
+    if (nextState === STATES.PAUSED || nextState === STATES.MENU) {
+      flushDirtyStores();
     }
     if (dom.pauseOverlay) {
       const pauseHidden = nextState !== STATES.PAUSED || sim.pausedByInstructions || sim.pausedBySettings;
@@ -3248,8 +3251,8 @@
       } else if (synergyCount > 0) {
         dom.networkStatus.textContent = harvestingCount > 0
           ? (rateDisplay > 0.05
-              ? `NETWORK: SYNERGY ×${synergyCount} · +${rateDisplay.toFixed(1)}/s`
-              : `NETWORK: SYNERGY ×${synergyCount} · ACTIVE`)
+            ? `NETWORK: SYNERGY ×${synergyCount} · +${rateDisplay.toFixed(1)}/s`
+            : `NETWORK: SYNERGY ×${synergyCount} · ACTIVE`)
           : `NETWORK: SYNERGY ×${synergyCount}`;
         dom.networkStatus.classList.add('synergy');
         dom.networkStatus.title = `${synergyCount} opposite-polarity thermocouple pair${synergyCount > 1 ? 's' : ''} active (+${rateDisplay.toFixed(1)} TH/s)`;
@@ -3632,7 +3635,7 @@
       } else {
         sim.cameraZoom = 1;
       }
-      if (sim.embers.length < 34 && Math.random() < 0.35) {
+      if (sim.embers.length < Math.min(34, getParticleLimits().embers) && Math.random() < 0.35) {
         spawnEmberParticle(false);
       }
       if (sim.rails.length > 0 && sim.nodes.length > 0 && Math.random() < 0.045) {
@@ -3742,7 +3745,7 @@
 
     sim.emberRemaining = totalMaxHeat > 0 ? Math.max(0, Math.min(100, (totalHeat / totalMaxHeat) * 100)) : 0;
 
-    if (totalHeat > 0.2 && sim.embers.length < 50 && Math.random() < 0.7) {
+    if (totalHeat > 0.2 && sim.embers.length < getParticleLimits().embers && Math.random() < 0.7) {
       spawnEmberParticle(false);
     }
 
@@ -3784,18 +3787,18 @@
       if (isDualGroup) {
         const groupPhases = cfg.dampenerOverlapping
           ? [
-              norm < 0.38 ? 'TELEGRAPH' : (norm < 0.68 ? 'CLAMPED' : 'RELEASE'),
-              norm < 0.14 ? 'RELEASE' : (norm < 0.58 ? 'TELEGRAPH' : (norm < 0.88 ? 'CLAMPED' : 'RELEASE'))
-            ]
+            norm < 0.38 ? 'TELEGRAPH' : (norm < 0.68 ? 'CLAMPED' : 'RELEASE'),
+            norm < 0.14 ? 'RELEASE' : (norm < 0.58 ? 'TELEGRAPH' : (norm < 0.88 ? 'CLAMPED' : 'RELEASE'))
+          ]
           : cfg.dampenerAlternatingLanes
             ? [
-                norm < 0.38 ? 'TELEGRAPH' : (norm < 0.68 ? 'CLAMPED' : 'RELEASE'),
-                norm < 0.28 ? 'RELEASE' : (norm < 0.66 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
-              ]
+              norm < 0.38 ? 'TELEGRAPH' : (norm < 0.68 ? 'CLAMPED' : 'RELEASE'),
+              norm < 0.28 ? 'RELEASE' : (norm < 0.66 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
+            ]
             : [
-                norm < 0.38 ? 'TELEGRAPH' : (norm < 0.70 ? 'CLAMPED' : 'RELEASE'),
-                norm < 0.22 ? 'RELEASE' : (norm < 0.62 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
-              ];
+              norm < 0.38 ? 'TELEGRAPH' : (norm < 0.70 ? 'CLAMPED' : 'RELEASE'),
+              norm < 0.22 ? 'RELEASE' : (norm < 0.62 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
+            ];
 
         for (let g = 0; g < 2; g++) {
           const gPhase = groupPhases[g];
@@ -3920,8 +3923,8 @@
         for (let vi = 0; vi < sim.thermalVents.length; vi++) {
           const v = sim.thermalVents[vi];
           if (v.state === 'ACTIVE' &&
-              node.col >= v.colStart && node.col <= v.colEnd &&
-              v.rails.indexOf(node.rail) !== -1) {
+            node.col >= v.colStart && node.col <= v.colEnd &&
+            v.rails.indexOf(node.rail) !== -1) {
             node.vented = true;
             node.ventFactor = 0.32;
             break;
@@ -3980,7 +3983,7 @@
       if (cfg.hasDampeners) {
         for (const d of sim.dampeners) {
           if (d.state === 'CLAMPED' && d.rail === node.rail &&
-              (node.col === d.colStart || node.col === d.colEnd)) {
+            (node.col === d.colStart || node.col === d.colEnd)) {
             node.dampened = true;
             dampenerHits++;
             if (Math.random() < 0.22) {
@@ -4226,7 +4229,7 @@
 
   function ensureOrbSprites() {
     if (renderCache.orbNormal && renderCache.orbSynergy &&
-        renderCache.emberGlowSprite && renderCache.goldGlowSprite) {
+      renderCache.emberGlowSprite && renderCache.goldGlowSprite) {
       return;
     }
     const buildOrb = (midColor) => {
@@ -4556,10 +4559,10 @@
 
   function ensureStaticLayer(dpr, railCount, themeKey = 'amphitheater') {
     if (!renderCache.staticDirty &&
-        renderCache.staticCanvas &&
-        renderCache.staticDpr === dpr &&
-        renderCache.staticRailCount === railCount &&
-        renderCache.staticTheme === themeKey) {
+      renderCache.staticCanvas &&
+      renderCache.staticDpr === dpr &&
+      renderCache.staticRailCount === railCount &&
+      renderCache.staticTheme === themeKey) {
       return true;
     }
     const off = createOffscreenCanvas(WORLD_W * dpr, WORLD_H * dpr);
@@ -6485,7 +6488,7 @@
       if (dom.canvas) {
         dom.canvas.style.cursor = isTouch ? 'default' : 'grabbing';
         if (sim.activePointerId !== null && typeof dom.canvas.setPointerCapture === 'function') {
-          try { dom.canvas.setPointerCapture(sim.activePointerId); } catch (_) {}
+          try { dom.canvas.setPointerCapture(sim.activePointerId); } catch (_) { }
         }
       }
       return;
@@ -6653,7 +6656,7 @@
 
     if (e.key === 'r' || e.key === 'R') {
       if (!e.repeat && (sim.state === STATES.PLAYING || sim.state === STATES.PAUSED ||
-          sim.state === STATES.WIN || sim.state === STATES.LOSE)) {
+        sim.state === STATES.WIN || sim.state === STATES.LOSE)) {
         if (typeof e.preventDefault === 'function') e.preventDefault();
         startSelectedLevel(sim.selectedLevelIndex);
       }
@@ -6765,12 +6768,16 @@
     });
   }
 
+  function flushDirtyStores() {
+    if (achDirty) saveAchievementStore();
+    if (statsDirty) saveStatsStore();
+  }
+
   function handleBackgroundSuspend() {
     clearInputState();
     lastFrameTime = 0;
     audio.suspend();
-    if (achDirty) saveAchievementStore();
-    if (statsDirty) saveStatsStore();
+    flushDirtyStores();
     if (sim.state === STATES.PLAYING) {
       setGameState(STATES.PAUSED);
       announce('Simulation paused while page was hidden');
@@ -6796,6 +6803,7 @@
 
   function cleanupRuntime() {
     clearInputState();
+    flushDirtyStores();
     if (rafId !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(rafId);
     }
@@ -6805,7 +6813,7 @@
     }
     resizeRafId = null;
     if (resizeObserver && typeof resizeObserver.disconnect === 'function') {
-      try { resizeObserver.disconnect(); } catch (_) {}
+      try { resizeObserver.disconnect(); } catch (_) { }
     }
     resizeObserver = null;
     while (boundListeners.length > 0) {
@@ -6813,7 +6821,7 @@
       if (entry.target && typeof entry.target.removeEventListener === 'function') {
         try {
           entry.target.removeEventListener(entry.eventName, entry.handler, entry.options);
-        } catch (_) {}
+        } catch (_) { }
       }
     }
     if (motionMediaQuery && onMotionChangeHandler) {
@@ -6823,7 +6831,7 @@
         } else if (typeof motionMediaQuery.removeListener === 'function') {
           motionMediaQuery.removeListener(onMotionChangeHandler);
         }
-      } catch (_) {}
+      } catch (_) { }
     }
     audio.suspend();
     eventsBound = false;

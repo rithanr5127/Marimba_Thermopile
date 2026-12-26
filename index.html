@@ -121,77 +121,7 @@
           <div class="section-heading">
             <span>SELECT AMPHITHEATER CHAMBER</span>
           </div>
-          <div id="level-cards" class="level-cards">
-            <button type="button" class="level-card selected" data-level="0" id="select-level-1" aria-pressed="true">
-              <div class="level-card-header">
-                <span class="level-badge">LEVEL 01</span>
-                <span class="difficulty-tag">INTRODUCTORY</span>
-              </div>
-              <h3>Introductory Amphitheater</h3>
-              <p>1 metallic rail &middot; 2 thermopile nodes. Harvest heat gradients from cooling embers to power the auxiliary door.</p>
-              <div class="level-specs">
-                <span>1 Rail</span>
-                <span>2 Nodes (+ / &minus;)</span>
-                <span>No Dampeners</span>
-              </div>
-            </button>
-
-            <button type="button" class="level-card" data-level="1" id="select-level-2" aria-pressed="false">
-              <div class="level-card-header">
-                <span class="level-badge">LEVEL 02</span>
-                <span class="difficulty-tag advanced">OFF-BEAT HAZARDS</span>
-              </div>
-              <h3>Advanced Percussion Amphitheater</h3>
-              <p>5 metallic rails &middot; 6 thermopile nodes &middot; 180 TH goal. Evade off-beat acoustic dampeners without touching identical charges on any rail.</p>
-              <div class="level-specs">
-                <span>5 Rails</span>
-                <span>6 Nodes (3+ / 3&minus;)</span>
-                <span>4 Hearths &middot; 180 TH</span>
-              </div>
-            </button>
-
-            <button type="button" class="level-card" data-level="2" id="select-level-3" aria-pressed="false">
-              <div class="level-card-header">
-                <span class="level-badge">LEVEL 03</span>
-                <span class="difficulty-tag gallery">STAGGERED &middot; 84 BPM</span>
-              </div>
-              <h3>Harmonic Ember Gallery</h3>
-              <p>5 metallic rails &middot; 6 thermopile nodes &middot; 230 TH goal. Harvest 5 migrating ember hearths while evading staggered off-beat dampeners.</p>
-              <div class="level-specs">
-                <span>5 Rails</span>
-                <span>6 Nodes (3+ / 3&minus;)</span>
-                <span>5 Hearths &middot; 230 TH</span>
-              </div>
-            </button>
-
-            <button type="button" class="level-card" data-level="3" id="select-level-4" aria-pressed="false">
-              <div class="level-card-header">
-                <span class="level-badge">LEVEL 04</span>
-                <span class="difficulty-tag foundry">STORM FOUNDRY &middot; 92 BPM</span>
-              </div>
-              <h3>Resonance Storm Foundry</h3>
-              <p>5 metallic rails &middot; 6 thermopile nodes &middot; 280 TH goal. Evade pulsing thermal vents and alternating dampener lanes.</p>
-              <div class="level-specs">
-                <span>5 Rails</span>
-                <span>6 Nodes (3+ / 3&minus;)</span>
-                <span>5 Hearths &middot; 280 TH</span>
-              </div>
-            </button>
-
-            <button type="button" class="level-card level-card-finale" data-level="4" id="select-level-5" aria-pressed="false">
-              <div class="level-card-header">
-                <span class="level-badge">LEVEL 05 &middot; FINALE</span>
-                <span class="difficulty-tag crucible">CRUCIBLE &middot; 100 BPM</span>
-              </div>
-              <h3>Grand Thermopile Crucible</h3>
-              <p>5 metallic rails &middot; 6 nodes &middot; 340 TH master goal. Master 6 migrating hearths, thermal surge cycles, and overlapping dampener waves.</p>
-              <div class="level-specs">
-                <span>5 Rails</span>
-                <span>6 Nodes (3+ / 3&minus;)</span>
-                <span>6 Hearths &middot; 340 TH</span>
-              </div>
-            </button>
-          </div>
+          <div id="level-cards" class="level-cards" role="group" aria-label="Amphitheater Level Selection"></div>
         </section>
 
         <div class="menu-actions">
@@ -206,7 +136,7 @@
           </button>
           <button id="btn-achievements" class="secondary-btn" type="button" title="View Awards & Progress">
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2.5h6v3.6a3 3 0 0 1-6 0V2.5Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 4H3a1.5 1.5 0 0 0 1.5 2.5M11 4h2a1.5 1.5 0 0 1-1.5 2.5M8 9.2v3.3M5.5 13.5h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-            <span id="menu-awards-label">AWARDS (0/8)</span>
+            <span id="menu-awards-label">AWARDS (0/12)</span>
           </button>
           <button id="btn-analytics" class="secondary-btn" type="button" title="View Player Statistics & Analytics">
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5V8.5M6.2 13.5V4.5M9.8 13.5V6.8M13.5 13.5V2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -244,7 +174,7 @@
           </div>
           <div class="ach-summary-stat">
             <span class="stat-label">UNLOCKED</span>
-            <span id="ach-count-value" class="stat-value">0 / 8</span>
+            <span id="ach-count-value" class="stat-value">0 / 12</span>
           </div>
           <div class="ach-summary-stat">
             <span class="stat-label">RESONANCE SCORE</span>
@@ -255,12 +185,12 @@
         <div class="ach-tier-pills" aria-label="Tier breakdown">
           <span id="ach-tier-bronze" class="tier-pill bronze">Bronze 0/2</span>
           <span id="ach-tier-silver" class="tier-pill silver">Silver 0/2</span>
-          <span id="ach-tier-gold" class="tier-pill gold">Gold 0/2</span>
-          <span id="ach-tier-special" class="tier-pill special">Special 0/2</span>
+          <span id="ach-tier-gold" class="tier-pill gold">Gold 0/4</span>
+          <span id="ach-tier-special" class="tier-pill special">Special 0/4</span>
         </div>
 
         <div class="ach-filter-row" role="tablist" aria-label="Filter achievements">
-          <button id="ach-filter-all" class="ach-filter-btn active" type="button" data-filter="all" aria-pressed="true">All (8)</button>
+          <button id="ach-filter-all" class="ach-filter-btn active" type="button" data-filter="all" aria-pressed="true">All (12)</button>
           <button id="ach-filter-unlocked" class="ach-filter-btn" type="button" data-filter="unlocked" aria-pressed="false">Unlocked</button>
           <button id="ach-filter-locked" class="ach-filter-btn" type="button" data-filter="locked" aria-pressed="false">Locked</button>
         </div>
@@ -331,28 +261,7 @@
                 <span class="ana-donut-sub">WIN RATE</span>
               </div>
             </div>
-            <div class="ana-level-bars">
-              <div class="ana-bar-row">
-                <div class="ana-bar-head"><span>Level 01</span><span id="ana-l1-meta">0W / 0A · Best --</span></div>
-                <div class="ana-bar-track"><div id="ana-l1-bar" class="ana-bar-fill gold" style="width: 0%;"></div></div>
-              </div>
-              <div class="ana-bar-row">
-                <div class="ana-bar-head"><span>Level 02</span><span id="ana-l2-meta">0W / 0A · Best --</span></div>
-                <div class="ana-bar-track"><div id="ana-l2-bar" class="ana-bar-fill cyan" style="width: 0%;"></div></div>
-              </div>
-              <div class="ana-bar-row">
-                <div class="ana-bar-head"><span>Level 03</span><span id="ana-l3-meta">0W / 0A · Best --</span></div>
-                <div class="ana-bar-track"><div id="ana-l3-bar" class="ana-bar-fill ember" style="width: 0%;"></div></div>
-              </div>
-              <div class="ana-bar-row">
-                <div class="ana-bar-head"><span>Level 04</span><span id="ana-l4-meta">0W / 0A · Best --</span></div>
-                <div class="ana-bar-track"><div id="ana-l4-bar" class="ana-bar-fill bronze-storm" style="width: 0%;"></div></div>
-              </div>
-              <div class="ana-bar-row">
-                <div class="ana-bar-head"><span>Level 05</span><span id="ana-l5-meta">0W / 0A · Best --</span></div>
-                <div class="ana-bar-track"><div id="ana-l5-bar" class="ana-bar-fill crucible-gold" style="width: 0%;"></div></div>
-              </div>
-            </div>
+            <div id="ana-level-bars" class="ana-level-bars"></div>
           </div>
 
           <div class="ana-chart-panel">

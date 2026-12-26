@@ -51,6 +51,11 @@
       id: 0,
       code: '01',
       name: 'Introductory Amphitheater',
+      difficulty: 'INTRODUCTORY',
+      difficultyClass: '',
+      mechanicSpec: 'No Dampeners',
+      barTheme: 'gold',
+      cardDescription: '1 metallic rail · 2 thermopile nodes · 100 TH goal. Harvest heat gradients from cooling embers to power the auxiliary door.',
       objective: 'Harvest heat gradients to power the Auxiliary Door (100 TH)',
       railCount: 1,
       colCount: 9,
@@ -76,6 +81,11 @@
       id: 1,
       code: '02',
       name: 'Advanced Percussion Amphitheater',
+      difficulty: 'OFF-BEAT HAZARDS',
+      difficultyClass: 'advanced',
+      mechanicSpec: '76 BPM Clamps',
+      barTheme: 'cyan',
+      cardDescription: '5 metallic rails · 6 thermopile nodes · 180 TH goal. Evade off-beat acoustic dampeners without touching identical charges on any rail.',
       objective: 'Power Auxiliary Door (180 TH) while evading off-beat dampeners',
       railCount: 5,
       colCount: 9,
@@ -106,6 +116,11 @@
       id: 2,
       code: '03',
       name: 'Harmonic Ember Gallery',
+      difficulty: 'STAGGERED · 84 BPM',
+      difficultyClass: 'gallery',
+      mechanicSpec: 'Migrating Hearths',
+      barTheme: 'ember',
+      cardDescription: '5 metallic rails · 6 thermopile nodes · 230 TH goal. Harvest 5 migrating ember hearths while evading staggered off-beat dampeners.',
       objective: 'Power Auxiliary Door (230 TH) across 5 migrating hearths & staggered dampeners',
       railCount: 5,
       colCount: 9,
@@ -139,6 +154,11 @@
       id: 3,
       code: '04',
       name: 'Resonance Storm Foundry',
+      difficulty: 'STORM FOUNDRY · 92 BPM',
+      difficultyClass: 'foundry',
+      mechanicSpec: 'Thermal Vent Pulses',
+      barTheme: 'bronze-storm',
+      cardDescription: '5 metallic rails · 6 thermopile nodes · 280 TH goal. Evade pulsing thermal vents and alternating dampener lanes.',
       objective: 'Power Auxiliary Door (280 TH) across thermal vents & alternating dampener lanes',
       railCount: 5,
       colCount: 9,
@@ -173,6 +193,11 @@
       id: 4,
       code: '05',
       name: 'Grand Thermopile Crucible',
+      difficulty: 'CRUCIBLE · 100 BPM',
+      difficultyClass: 'crucible',
+      mechanicSpec: 'Thermal Surge Cycles',
+      barTheme: 'crucible-gold',
+      cardDescription: '5 metallic rails · 6 nodes · 340 TH master goal. Master 6 migrating hearths, thermal surge cycles, and overlapping dampener waves.',
       objective: 'Power Grand Vault Door (340 TH) through thermal surges & overlapping 100 BPM dampeners',
       railCount: 5,
       colCount: 9,
@@ -315,16 +340,7 @@
     anaDonutFail: document.getElementById('ana-donut-fail'),
     anaDonutWin: document.getElementById('ana-donut-win'),
     anaDonutPct: document.getElementById('ana-donut-pct'),
-    anaL1Meta: document.getElementById('ana-l1-meta'),
-    anaL1Bar: document.getElementById('ana-l1-bar'),
-    anaL2Meta: document.getElementById('ana-l2-meta'),
-    anaL2Bar: document.getElementById('ana-l2-bar'),
-    anaL3Meta: document.getElementById('ana-l3-meta'),
-    anaL3Bar: document.getElementById('ana-l3-bar'),
-    anaL4Meta: document.getElementById('ana-l4-meta'),
-    anaL4Bar: document.getElementById('ana-l4-bar'),
-    anaL5Meta: document.getElementById('ana-l5-meta'),
-    anaL5Bar: document.getElementById('ana-l5-bar'),
+    anaLevelBars: document.getElementById('ana-level-bars'),
     anaEffSynergyVal: document.getElementById('ana-eff-synergy-val'),
     anaEffSynergyBar: document.getElementById('ana-eff-synergy-bar'),
     anaEffUptimeVal: document.getElementById('ana-eff-uptime-val'),
@@ -342,8 +358,113 @@
     btnSkipIntro: document.getElementById('btn-skip-intro'),
     btnReplayIntro: document.getElementById('btn-replay-intro'),
     completionSeal: document.getElementById('completion-seal'),
-    levelCards: Array.from(document.querySelectorAll('.level-card'))
+    levelCardsContainer: document.getElementById('level-cards')
   };
+
+  function getLevelCardElements() {
+    const merged = [];
+    const seen = new Set();
+    if (dom.levelCardsContainer && Array.isArray(dom.levelCardsContainer.children)) {
+      for (const child of dom.levelCardsContainer.children) {
+        if (!seen.has(child)) {
+          seen.add(child);
+          merged.push(child);
+        }
+      }
+    }
+    if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+      const queried = document.querySelectorAll('.level-card');
+      if (queried) {
+        for (const el of queried) {
+          if (!seen.has(el)) {
+            seen.add(el);
+            merged.push(el);
+          }
+        }
+      }
+    }
+    return merged;
+  }
+
+  function selectMenuLevel(idx, shouldLoad = true) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= LEVELS.length) return;
+    sim.selectedLevelIndex = idx;
+    const cards = getLevelCardElements();
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
+      const cardIdx = Number(card && card.dataset ? card.dataset.level : -1);
+      const sel = cardIdx === idx;
+      if (card && card.classList) card.classList.toggle('selected', sel);
+      setAriaAttr(card, 'aria-pressed', sel);
+    }
+    if (shouldLoad) loadLevel(idx);
+  }
+
+  function buildLevelSelectionCards() {
+    if (!dom.levelCardsContainer ||
+        typeof dom.levelCardsContainer.replaceChildren !== 'function' ||
+        typeof document === 'undefined' ||
+        typeof document.createElement !== 'function') {
+      return;
+    }
+
+    const cards = [];
+    for (let i = 0; i < LEVELS.length; i++) {
+      const lvl = LEVELS[i];
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.id = `select-level-${i + 1}`;
+      card.className = `level-card${lvl.crucibleTheme ? ' level-card-finale' : ''}${i === sim.selectedLevelIndex ? ' selected' : ''}`;
+      if (card.dataset) card.dataset.level = String(lvl.id);
+      if (typeof card.setAttribute === 'function') {
+        card.setAttribute('data-level', String(lvl.id));
+        card.setAttribute('aria-pressed', i === sim.selectedLevelIndex ? 'true' : 'false');
+      }
+
+      const header = document.createElement('div');
+      header.className = 'level-card-header';
+      const badge = document.createElement('span');
+      badge.className = 'level-badge';
+      badge.textContent = lvl.crucibleTheme ? `LEVEL ${lvl.code} · FINALE` : `LEVEL ${lvl.code}`;
+      const diff = document.createElement('span');
+      diff.className = `difficulty-tag${lvl.difficultyClass ? ' ' + lvl.difficultyClass : ''}`;
+      diff.textContent = lvl.difficulty;
+      header.appendChild(badge);
+      header.appendChild(diff);
+
+      const title = document.createElement('h3');
+      title.textContent = lvl.name;
+
+      const desc = document.createElement('p');
+      desc.textContent = lvl.cardDescription;
+
+      const specs = document.createElement('div');
+      specs.className = 'level-specs';
+      const nodeCount = lvl.initialNodes.length;
+      const posCount = lvl.initialNodes.filter((n) => n.polarity > 0).length;
+      const negCount = nodeCount - posCount;
+      const nodeSpec = nodeCount <= 2 ? `${nodeCount} Nodes (+ / −)` : `${nodeCount} Nodes (${posCount}+ / ${negCount}−)`;
+      const specItems = [
+        `${lvl.railCount} Rail${lvl.railCount === 1 ? '' : 's'}`,
+        nodeSpec,
+        `${lvl.hearths.length} Hearths · ${lvl.energyTarget} TH`,
+        lvl.mechanicSpec
+      ];
+      for (const label of specItems) {
+        const sp = document.createElement('span');
+        sp.textContent = label;
+        specs.appendChild(sp);
+      }
+
+      card.appendChild(header);
+      card.appendChild(title);
+      card.appendChild(desc);
+      card.appendChild(specs);
+      cards.push(card);
+    }
+
+    dom.levelCardsContainer.replaceChildren(...cards);
+  }
 
   const ctx = dom.canvas ? dom.canvas.getContext('2d') : null;
 
@@ -1456,6 +1577,50 @@
       target: 4,
       points: 80,
       unit: ''
+    },
+    {
+      id: 'gallery_maestro',
+      tier: 'gold',
+      badge: '03',
+      title: 'Gallery Maestro',
+      desc: 'Complete Level 03 (Harmonic Ember Gallery).',
+      metric: 'level3Wins',
+      target: 1,
+      points: 65,
+      unit: ''
+    },
+    {
+      id: 'foundry_tamer',
+      tier: 'gold',
+      badge: '04',
+      title: 'Foundry Tamer',
+      desc: 'Complete Level 04 (Resonance Storm Foundry).',
+      metric: 'level4Wins',
+      target: 1,
+      points: 75,
+      unit: ''
+    },
+    {
+      id: 'crucible_conqueror',
+      tier: 'special',
+      badge: '05',
+      title: 'Crucible Conqueror',
+      desc: 'Complete Level 05 (Grand Thermopile Crucible).',
+      metric: 'level5Wins',
+      target: 1,
+      points: 100,
+      unit: ''
+    },
+    {
+      id: 'grand_chambers_master',
+      tier: 'special',
+      badge: '★5',
+      title: 'Grand Chambers Master',
+      desc: 'Complete all five Amphitheater chambers.',
+      metric: 'allLevelsCleared',
+      target: 1,
+      points: 125,
+      unit: ''
     }
   ];
 
@@ -1468,6 +1633,10 @@
       level1Wins: 0,
       maxSynergyRails: 0,
       level2Wins: 0,
+      level3Wins: 0,
+      level4Wins: 0,
+      level5Wins: 0,
+      allLevelsCleared: 0,
       pristineWins: 0,
       maxDampenerStreak: 0
     },
@@ -1499,6 +1668,7 @@
   }
 
   function getMasteryRank(score) {
+    if (score >= 520) return 'Supreme Resonance Laureate';
     if (score >= 300) return 'Grandmaster Conductor';
     if (score >= 200) return 'Thermopile Virtuoso';
     if (score >= 100) return 'Harmonic Architect';
@@ -1506,15 +1676,32 @@
     return 'Initiate';
   }
 
+  function syncAllLevelsAchievementProgress() {
+    if (achStore.unlocked.ember_steward) achStore.progress.level1Wins = Math.max(achStore.progress.level1Wins, 1);
+    if (achStore.unlocked.vault_unsealed) achStore.progress.level2Wins = Math.max(achStore.progress.level2Wins, 1);
+    if (achStore.unlocked.gallery_maestro) achStore.progress.level3Wins = Math.max(achStore.progress.level3Wins, 1);
+    if (achStore.unlocked.foundry_tamer) achStore.progress.level4Wins = Math.max(achStore.progress.level4Wins, 1);
+    if (achStore.unlocked.crucible_conqueror) achStore.progress.level5Wins = Math.max(achStore.progress.level5Wins, 1);
+    if (achStore.progress.level1Wins >= 1 &&
+        achStore.progress.level2Wins >= 1 &&
+        achStore.progress.level3Wins >= 1 &&
+        achStore.progress.level4Wins >= 1 &&
+        achStore.progress.level5Wins >= 1) {
+      achStore.progress.allLevelsCleared = Math.max(achStore.progress.allLevelsCleared, 1);
+    }
+  }
+
   function loadAchievementStore() {
     const store = getSafeStorage();
     if (!store || typeof store.getItem !== 'function') {
+      syncAllLevelsAchievementProgress();
       computeAchievementScore();
       return;
     }
     try {
       const raw = store.getItem(ACH_STORAGE_KEY);
       if (!raw) {
+        syncAllLevelsAchievementProgress();
         computeAchievementScore();
         return;
       }
@@ -1538,6 +1725,7 @@
         }
       }
     } catch (_) {}
+    syncAllLevelsAchievementProgress();
     computeAchievementScore();
   }
 
@@ -1802,6 +1990,10 @@
   const DONUT_CIRCUMFERENCE = 238.76;
 
   function createDefaultStats() {
+    const levels = {};
+    for (let i = 0; i < LEVELS.length; i++) {
+      levels[String(i + 1)] = { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 };
+    }
     return {
       gamesPlayed: 0,
       completedRuns: 0,
@@ -1814,13 +2006,7 @@
       synergyEnergyHarvested: 0,
       shortsTriggered: 0,
       stabilityLostTotal: 0,
-      levels: {
-        1: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
-        2: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
-        3: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
-        4: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
-        5: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 }
-      },
+      levels,
       history: []
     };
   }
@@ -1832,6 +2018,49 @@
     shorts: 0,
     stabilityLost: 0
   };
+  const anaLevelRows = {};
+
+  function buildAnalyticsLevelRows() {
+    if (!dom.anaLevelBars ||
+        typeof dom.anaLevelBars.replaceChildren !== 'function' ||
+        typeof document === 'undefined' ||
+        typeof document.createElement !== 'function') {
+      return;
+    }
+
+    const rowEls = [];
+    for (let i = 0; i < LEVELS.length; i++) {
+      const cfg = LEVELS[i];
+      const lvlNum = i + 1;
+      const row = document.createElement('div');
+      row.className = 'ana-bar-row';
+
+      const head = document.createElement('div');
+      head.className = 'ana-bar-head';
+      const label = document.createElement('span');
+      label.textContent = `Level ${cfg.code}`;
+      label.title = cfg.name;
+      const meta = document.createElement('span');
+      meta.id = `ana-l${lvlNum}-meta`;
+      meta.textContent = '0W / 0A · Best --';
+      head.appendChild(label);
+      head.appendChild(meta);
+
+      const track = document.createElement('div');
+      track.className = 'ana-bar-track';
+      const bar = document.createElement('div');
+      bar.id = `ana-l${lvlNum}-bar`;
+      bar.className = `ana-bar-fill ${cfg.barTheme || 'gold'}`;
+      if (bar.style) bar.style.width = '0%';
+      track.appendChild(bar);
+
+      row.appendChild(head);
+      row.appendChild(track);
+      rowEls.push(row);
+      anaLevelRows[String(lvlNum)] = { metaEl: meta, barEl: bar };
+    }
+    dom.anaLevelBars.replaceChildren(...rowEls);
+  }
 
   function loadStatsStore() {
     statsStore = createDefaultStats();
@@ -1856,7 +2085,8 @@
         statsStore.bestGrade = parsed.bestGrade;
       }
       if (parsed.levels && typeof parsed.levels === 'object') {
-        for (const lvlKey of ['1', '2', '3', '4', '5']) {
+        for (let i = 0; i < LEVELS.length; i++) {
+          const lvlKey = String(i + 1);
           const src = parsed.levels[lvlKey];
           if (!src || typeof src !== 'object') continue;
           const dst = statsStore.levels[lvlKey];
@@ -1876,10 +2106,13 @@
           const item = parsed.history[i];
           if (!item || typeof item !== 'object') continue;
           const rawLvl = Number(item.level);
-          const lvl = rawLvl === 5 ? 5 : (rawLvl === 4 ? 4 : (rawLvl === 3 ? 3 : (rawLvl === 2 ? 2 : 1)));
+          const lvl = Number.isInteger(rawLvl) && rawLvl >= 1 && rawLvl <= LEVELS.length
+            ? rawLvl
+            : Math.max(1, Math.min(LEVELS.length, Math.round(Number.isFinite(rawLvl) ? rawLvl : 1)));
+          const lvlCfg = LEVELS[lvl - 1];
           const won = Boolean(item.won);
           const energy = Math.max(0, safeFinite(Number(item.energy), 0));
-          const target = Math.max(1, safeFinite(Number(item.target), lvl === 5 ? 340 : (lvl === 4 ? 280 : (lvl === 3 ? 230 : (lvl === 2 ? 180 : 100)))));
+          const target = Math.max(1, safeFinite(Number(item.target), lvlCfg ? lvlCfg.energyTarget : 100));
           const stability = Math.max(0, Math.min(100, safeFinite(Number(item.stability), 0)));
           const timeSec = Math.max(0, safeFinite(Number(item.timeSec), 0));
           const score = Math.max(0, Math.round(safeFinite(Number(item.score), 0)));
@@ -1951,41 +2184,27 @@
       setAriaAttr(dom.anaDonutWin, 'stroke-dashoffset', winOffset.toFixed(2));
     }
 
-    const l1 = statsStore.levels['1'];
-    const l2 = statsStore.levels['2'];
-    const l3 = statsStore.levels['3'];
-    const l4 = statsStore.levels['4'];
-    const l5 = statsStore.levels['5'];
-    const l1Pct = l1.attempts > 0 ? Math.min(100, Math.round((l1.wins / l1.attempts) * 100)) : 0;
-    const l2Pct = l2.attempts > 0 ? Math.min(100, Math.round((l2.wins / l2.attempts) * 100)) : 0;
-    const l3Pct = l3 && l3.attempts > 0 ? Math.min(100, Math.round((l3.wins / l3.attempts) * 100)) : 0;
-    const l4Pct = l4 && l4.attempts > 0 ? Math.min(100, Math.round((l4.wins / l4.attempts) * 100)) : 0;
-    const l5Pct = l5 && l5.attempts > 0 ? Math.min(100, Math.round((l5.wins / l5.attempts) * 100)) : 0;
-    if (dom.anaL1Meta) {
-      const bestT1 = l1.bestTimeSec !== null ? formatDurationMMSS(l1.bestTimeSec) : '--';
-      dom.anaL1Meta.textContent = `${l1.wins}W / ${l1.attempts}A · Best ${bestT1}`;
+    for (let i = 0; i < LEVELS.length; i++) {
+      const lvlNum = i + 1;
+      const lvlKey = String(lvlNum);
+      const lvlStats = statsStore.levels[lvlKey];
+      const pct = lvlStats && lvlStats.attempts > 0
+        ? Math.min(100, Math.round((lvlStats.wins / lvlStats.attempts) * 100))
+        : 0;
+      const bestT = lvlStats && lvlStats.bestTimeSec !== null ? formatDurationMMSS(lvlStats.bestTimeSec) : '--';
+      const metaText = lvlStats ? `${lvlStats.wins}W / ${lvlStats.attempts}A · Best ${bestT}` : '0W / 0A · Best --';
+      const dynRow = anaLevelRows[lvlKey];
+      if (dynRow) {
+        if (dynRow.metaEl) dynRow.metaEl.textContent = metaText;
+        if (dynRow.barEl && dynRow.barEl.style) dynRow.barEl.style.width = `${pct}%`;
+      }
+      if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+        const legacyMeta = document.getElementById(`ana-l${lvlNum}-meta`);
+        if (legacyMeta && (!dynRow || legacyMeta !== dynRow.metaEl)) legacyMeta.textContent = metaText;
+        const legacyBar = document.getElementById(`ana-l${lvlNum}-bar`);
+        if (legacyBar && legacyBar.style && (!dynRow || legacyBar !== dynRow.barEl)) legacyBar.style.width = `${pct}%`;
+      }
     }
-    if (dom.anaL1Bar) dom.anaL1Bar.style.width = `${l1Pct}%`;
-    if (dom.anaL2Meta) {
-      const bestT2 = l2.bestTimeSec !== null ? formatDurationMMSS(l2.bestTimeSec) : '--';
-      dom.anaL2Meta.textContent = `${l2.wins}W / ${l2.attempts}A · Best ${bestT2}`;
-    }
-    if (dom.anaL2Bar) dom.anaL2Bar.style.width = `${l2Pct}%`;
-    if (dom.anaL3Meta && l3) {
-      const bestT3 = l3.bestTimeSec !== null ? formatDurationMMSS(l3.bestTimeSec) : '--';
-      dom.anaL3Meta.textContent = `${l3.wins}W / ${l3.attempts}A · Best ${bestT3}`;
-    }
-    if (dom.anaL3Bar) dom.anaL3Bar.style.width = `${l3Pct}%`;
-    if (dom.anaL4Meta && l4) {
-      const bestT4 = l4.bestTimeSec !== null ? formatDurationMMSS(l4.bestTimeSec) : '--';
-      dom.anaL4Meta.textContent = `${l4.wins}W / ${l4.attempts}A · Best ${bestT4}`;
-    }
-    if (dom.anaL4Bar) dom.anaL4Bar.style.width = `${l4Pct}%`;
-    if (dom.anaL5Meta && l5) {
-      const bestT5 = l5.bestTimeSec !== null ? formatDurationMMSS(l5.bestTimeSec) : '--';
-      dom.anaL5Meta.textContent = `${l5.wins}W / ${l5.attempts}A · Best ${bestT5}`;
-    }
-    if (dom.anaL5Bar) dom.anaL5Bar.style.width = `${l5Pct}%`;
 
     if (dom.anaEffSynergyVal) dom.anaEffSynergyVal.textContent = `${synergyEff}%`;
     if (dom.anaEffSynergyBar) dom.anaEffSynergyBar.style.width = `${synergyEff}%`;
@@ -2832,18 +3051,23 @@
       if (dom.completionEyebrow) {
         dom.completionEyebrow.textContent = sim.level.crucibleTheme ? 'FINAL CRUCIBLE MASTERED' : `LEVEL ${sim.level.code} COMPLETE`;
       }
-      if (dom.completionTitle) dom.completionTitle.textContent = `Level ${lvlNum} Completed`;
+      if (dom.completionTitle) {
+        dom.completionTitle.textContent = `Level ${lvlNum} Completed`;
+      }
       if (dom.completionMessage) {
         dom.completionMessage.textContent =
           lvlNum === 1
             ? 'Heat gradients mastered across the two-node thermopile! The Auxiliary Door is fully powered and unsealed.'
             : sim.level.crucibleTheme
-              ? 'Grand Thermopile Crucible conquered! All 340 TH delivered and the Grand Vault Door stands unsealed.'
+              ? 'Grand Thermopile Crucible conquered! All 340 TH delivered across every chamber hazard and the Grand Vault Door stands unsealed.'
               : `Thermal equilibrium achieved in ${sim.level.name}. The bronze vault door has unsealed.`;
       }
       const nextIdx = sim.selectedLevelIndex + 1;
       const hasNext = nextIdx < LEVELS.length;
-      if (dom.btnNextLevel) dom.btnNextLevel.classList.toggle('hidden', !hasNext);
+      if (dom.btnNextLevel) {
+        dom.btnNextLevel.classList.toggle('hidden', !hasNext);
+        dom.btnNextLevel.disabled = !hasNext;
+      }
       if (hasNext && dom.btnNextLevelLabel) {
         dom.btnNextLevelLabel.textContent = `CONTINUE TO LEVEL ${lvlNum + 1}`;
       }
@@ -2853,6 +3077,10 @@
 
       if (lvlNum === 1) achStore.progress.level1Wins++;
       if (lvlNum === 2) achStore.progress.level2Wins++;
+      if (lvlNum === 3) achStore.progress.level3Wins++;
+      if (lvlNum === 4) achStore.progress.level4Wins++;
+      if (lvlNum === 5) achStore.progress.level5Wins++;
+      syncAllLevelsAchievementProgress();
       if (finalStabilityRounded >= 95) {
         achStore.progress.pristineWins = Math.max(achStore.progress.pristineWins, 1);
       }
@@ -2865,7 +3093,10 @@
       if (dom.completionEyebrow) dom.completionEyebrow.textContent = `LEVEL ${sim.level.code} FAILURE`;
       if (dom.completionTitle) dom.completionTitle.textContent = 'Thermopile Collapse';
       if (dom.completionMessage) dom.completionMessage.textContent = reasonText;
-      if (dom.btnNextLevel) dom.btnNextLevel.classList.add('hidden');
+      if (dom.btnNextLevel) {
+        dom.btnNextLevel.classList.add('hidden');
+        dom.btnNextLevel.disabled = true;
+      }
       announce(`Thermopile collapse. ${reasonText}`);
       safeFocus(dom.btnCompletionRestart);
       const burstLimit = isReducedMotionEffective() ? 4 : 10;
@@ -6637,21 +6868,34 @@
       addTrackedListener(document, 'visibilitychange', handleVisibilityChange);
     }
 
-    dom.levelCards.forEach((card) => {
-      onClick(card, () => {
-        if (sim.state !== STATES.MENU) return;
-        audio.unlock();
-        audio.playUiClick();
-        const idx = Number(card.dataset.level);
-        if (!Number.isInteger(idx) || idx < 0 || idx >= LEVELS.length) return;
-        sim.selectedLevelIndex = idx;
-        dom.levelCards.forEach((c) => {
-          const sel = c === card;
-          c.classList.toggle('selected', sel);
-          setAriaAttr(c, 'aria-pressed', sel);
+    onClick(dom.levelCardsContainer, (ev) => {
+      if (sim.state !== STATES.MENU) return;
+      let node = ev && ev.target ? ev.target : null;
+      let card = node && typeof node.closest === 'function' ? node.closest('.level-card') : null;
+      while (!card && node) {
+        if (node.classList && node.classList.contains('level-card')) card = node;
+        node = node.parentNode || null;
+      }
+      if (!card || !card.dataset) return;
+      const idx = Number(card.dataset.level);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= LEVELS.length) return;
+      audio.unlock();
+      audio.playUiClick();
+      selectMenuLevel(idx, true);
+    });
+
+    // Compatibility fallback for non-bubbling external level-card mocks outside container
+    getLevelCardElements().forEach((card) => {
+      if (card && card.parentNode !== dom.levelCardsContainer) {
+        onClick(card, () => {
+          if (sim.state !== STATES.MENU) return;
+          const idx = Number(card.dataset ? card.dataset.level : -1);
+          if (!Number.isInteger(idx) || idx < 0 || idx >= LEVELS.length) return;
+          audio.unlock();
+          audio.playUiClick();
+          selectMenuLevel(idx, true);
         });
-        loadLevel(idx);
-      });
+      }
     });
 
     onClick(dom.btnPlay, () => {
@@ -6884,13 +7128,10 @@
 
     onClick(dom.btnNextLevel, () => {
       if (sim.state !== STATES.WIN) return;
+      const nextIdx = sim.selectedLevelIndex + 1;
+      if (nextIdx >= LEVELS.length) return;
       audio.playUiClick();
-      const nextIdx = Math.min(LEVELS.length - 1, sim.selectedLevelIndex + 1);
-      dom.levelCards.forEach((c) => {
-        const sel = Number(c.dataset.level) === nextIdx;
-        c.classList.toggle('selected', sel);
-        setAriaAttr(c, 'aria-pressed', sel);
-      });
+      selectMenuLevel(nextIdx, false);
       startSelectedLevel(nextIdx);
     });
     onClick(dom.btnCompletionRestart, () => {
@@ -6966,6 +7207,8 @@
       dom.settingsPanel.classList.add('hidden');
       setAriaAttr(dom.settingsPanel, 'aria-hidden', true);
     }
+    buildLevelSelectionCards();
+    buildAnalyticsLevelRows();
     loadSettingsStore();
     applySettings(false);
     loadAchievementStore();
@@ -6974,7 +7217,7 @@
     updateAnalyticsUI();
     resizeCanvas();
     initAmbientBackdrop();
-    loadLevel(0);
+    selectMenuLevel(0, true);
     setGameState(STATES.MENU);
     bindEvents();
     startIntroSequence();

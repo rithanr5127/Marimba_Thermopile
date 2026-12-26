@@ -1078,6 +1078,8 @@
     nodeShellNeg: null,
     nodeShellShort: null,
     nodeCoreSprite: null,
+    doorFrameGrad: null,
+    doorLeafGrad: null,
     railYs: [],
     railYsCount: 0,
     particleLimits: { embers: 54, streams: 80, sparks: 72 },
@@ -5197,16 +5199,21 @@
       ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
       ctx.fillRect(STAGE.left, y + 5, w, 4);
 
-      const railGrad = ctx.createLinearGradient(0, y - 6, 0, y + 6);
-      if (rail.shorted) {
-        railGrad.addColorStop(0, '#ff8f7a');
-        railGrad.addColorStop(0.5, '#a82a24');
-        railGrad.addColorStop(1, '#4f1212');
-      } else {
-        railGrad.addColorStop(0, '#efe3cf');
-        railGrad.addColorStop(0.3, '#a49583');
-        railGrad.addColorStop(0.72, '#544a40');
-        railGrad.addColorStop(1, '#26201c');
+      let railGrad = rail.shorted ? rail._gradShort : rail._gradNormal;
+      if (!railGrad) {
+        railGrad = ctx.createLinearGradient(0, y - 6, 0, y + 6);
+        if (rail.shorted) {
+          railGrad.addColorStop(0, '#ff8f7a');
+          railGrad.addColorStop(0.5, '#a82a24');
+          railGrad.addColorStop(1, '#4f1212');
+          rail._gradShort = railGrad;
+        } else {
+          railGrad.addColorStop(0, '#efe3cf');
+          railGrad.addColorStop(0.3, '#a49583');
+          railGrad.addColorStop(0.72, '#544a40');
+          railGrad.addColorStop(1, '#26201c');
+          rail._gradNormal = railGrad;
+        }
       }
 
       ctx.fillStyle = railGrad;
@@ -5964,11 +5971,14 @@
     roundRect(ctx, doorX + 5, doorY + 6, doorW, doorH, 12);
     ctx.fill();
 
-    const frameGrad = ctx.createLinearGradient(doorX, doorY, doorX + doorW, doorY + doorH);
-    frameGrad.addColorStop(0, '#6a4226');
-    frameGrad.addColorStop(0.5, '#3b2417');
-    frameGrad.addColorStop(1, '#1e120c');
-    ctx.fillStyle = frameGrad;
+    if (!renderCache.doorFrameGrad) {
+      const fg = ctx.createLinearGradient(doorX, doorY, doorX + doorW, doorY + doorH);
+      fg.addColorStop(0, '#6a4226');
+      fg.addColorStop(0.5, '#3b2417');
+      fg.addColorStop(1, '#1e120c');
+      renderCache.doorFrameGrad = fg;
+    }
+    ctx.fillStyle = renderCache.doorFrameGrad;
     ctx.strokeStyle = chargeRatio >= 1 ? '#ffe484' : 'rgba(224, 158, 88, 0.72)';
     ctx.lineWidth = 2;
     roundRect(ctx, doorX, doorY, doorW, doorH, 12);
@@ -6058,15 +6068,18 @@
 
     // Left & Right sliding bronze door leaves
     const leafW = innerW * 0.5;
-    const leafGrad = ctx.createLinearGradient(innerX, 0, innerX + innerW, 0);
-    leafGrad.addColorStop(0, '#4b2d1a');
-    leafGrad.addColorStop(0.5, '#7e4d29');
-    leafGrad.addColorStop(1, '#422616');
+    if (!renderCache.doorLeafGrad) {
+      const lg = ctx.createLinearGradient(innerX, 0, innerX + innerW, 0);
+      lg.addColorStop(0, '#4b2d1a');
+      lg.addColorStop(0.5, '#7e4d29');
+      lg.addColorStop(1, '#422616');
+      renderCache.doorLeafGrad = lg;
+    }
 
     const leftLeafX = innerX - openOffset;
     const rightLeafX = innerX + leafW + openOffset;
 
-    ctx.fillStyle = leafGrad;
+    ctx.fillStyle = renderCache.doorLeafGrad;
     ctx.strokeStyle = 'rgba(240, 185, 110, 0.5)';
     ctx.lineWidth = 1.5;
 

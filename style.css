@@ -581,7 +581,7 @@ kbd {
 
 .menu-panel {
   position: relative;
-  width: min(860px, 100%);
+  width: min(1040px, 100%);
   margin: auto;
   padding: clamp(20px, 3.2vw, 36px) clamp(20px, 3.6vw, 40px);
   background: radial-gradient(circle at 50% 0%, rgba(218, 114, 42, 0.12) 0%, transparent 56%),
@@ -722,7 +722,7 @@ kbd {
 
 .level-cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -793,6 +793,12 @@ kbd {
   background: rgba(255, 92, 43, 0.2);
   border-color: rgba(255, 120, 60, 0.55);
   color: #ffb88c;
+}
+
+.difficulty-tag.gallery {
+  background: rgba(164, 92, 232, 0.22);
+  border-color: rgba(212, 148, 255, 0.58);
+  color: #ead0ff;
 }
 
 .level-card h3 {
@@ -2008,6 +2014,12 @@ a:focus-visible {
 
   .hud-footer {
     display: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .level-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

@@ -149,6 +149,20 @@
                 <span>4 Hearths &middot; 180 TH</span>
               </div>
             </button>
+
+            <button type="button" class="level-card" data-level="2" id="select-level-3" aria-pressed="false">
+              <div class="level-card-header">
+                <span class="level-badge">LEVEL 03</span>
+                <span class="difficulty-tag gallery">STAGGERED &middot; 84 BPM</span>
+              </div>
+              <h3>Harmonic Ember Gallery</h3>
+              <p>5 metallic rails &middot; 6 thermopile nodes &middot; 230 TH goal. Harvest 5 migrating ember hearths while evading staggered off-beat dampeners.</p>
+              <div class="level-specs">
+                <span>5 Rails</span>
+                <span>6 Nodes (3+ / 3&minus;)</span>
+                <span>5 Hearths &middot; 230 TH</span>
+              </div>
+            </button>
           </div>
         </section>
 
@@ -298,6 +312,10 @@
                 <div class="ana-bar-head"><span>Level 02</span><span id="ana-l2-meta">0W / 0A · Best --</span></div>
                 <div class="ana-bar-track"><div id="ana-l2-bar" class="ana-bar-fill cyan" style="width: 0%;"></div></div>
               </div>
+              <div class="ana-bar-row">
+                <div class="ana-bar-head"><span>Level 03</span><span id="ana-l3-meta">0W / 0A · Best --</span></div>
+                <div class="ana-bar-track"><div id="ana-l3-bar" class="ana-bar-fill ember" style="width: 0%;"></div></div>
+              </div>
             </div>
           </div>
 
@@ -325,7 +343,7 @@
         </div>
 
         <div class="ana-history-section">
-          <h3>Level 1 &amp; Level 2 Completion History</h3>
+          <h3>Chamber Completion History</h3>
           <div id="ana-history-list" class="ana-history-list"></div>
         </div>
 
@@ -378,9 +396,9 @@
           </div>
 
           <div class="instruction-block">
-            <h3>4. Off-Beat Acoustic Dampeners</h3>
+            <h3>4. Off-Beat &amp; Staggered Dampeners</h3>
             <p>
-              Level 1 has <strong>no acoustic dampeners</strong> so you can master thermal gradients. In <strong>Level 2 (Advanced Percussion Amphitheater)</strong>, bronze dampeners clamp onto rails on off-beat intervals&mdash;watch the 4-beat timing bar and reposition rapidly!
+              Level 1 has <strong>no dampeners</strong>. Level 2 adds <strong>76 BPM</strong> off-beat clamps, while <strong>Level 3 (Harmonic Ember Gallery)</strong> introduces <strong>84 BPM staggered dampeners</strong> and <strong>5 migrating hearths</strong> moving at coordinated speeds and direction-reversal intervals.
             </p>
           </div>
         </div>
@@ -583,7 +601,7 @@
         </div>
 
         <div class="modal-actions-row">
-          <button id="btn-next-level" class="primary-btn" type="button"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><polygon points="4,2.8 13.2,8 4,13.2" fill="currentColor"/></svg><span>CONTINUE TO LEVEL 2</span></button>
+          <button id="btn-next-level" class="primary-btn" type="button"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><polygon points="4,2.8 13.2,8 4,13.2" fill="currentColor"/></svg><span id="btn-next-level-label">CONTINUE TO LEVEL 2</span></button>
           <button id="btn-completion-restart" class="secondary-btn" type="button">REPLAY LEVEL 1</button>
           <button id="btn-completion-awards" class="secondary-btn" type="button"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2.5h6v3.6a3 3 0 0 1-6 0V2.5Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 9.2v3.3M5.5 13.5h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>AWARDS</span></button>
           <button id="btn-completion-analytics" class="secondary-btn" type="button"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5V8.5M6.2 13.5V4.5M9.8 13.5V6.8M13.5 13.5V2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>ANALYTICS</span></button>

@@ -101,6 +101,39 @@
         { col: 5.8, width: 1.30, maxHeat: 75, driftAmp: 1.10, driftSpeed: 0.32, phase: 3.3 },
         { col: 7.4, width: 1.20, maxHeat: 75, driftAmp: 0.80, driftSpeed: 0.38, phase: 4.9 }
       ]
+    },
+    {
+      id: 2,
+      code: '03',
+      name: 'Harmonic Ember Gallery',
+      objective: 'Power Auxiliary Door (230 TH) across 5 migrating hearths & staggered dampeners',
+      railCount: 5,
+      colCount: 9,
+      energyTarget: 230,
+      ambientCoolRate: 0.22,
+      stabilityDecayPerShort: 20,
+      stabilityRecovery: 3.0,
+      baseHarvestRate: 4.1,
+      synergyMultiplier: 1.8,
+      hasDampeners: true,
+      dampenerBpm: 84,
+      dampenerStaggered: true,
+      galleryTheme: true,
+      initialNodes: [
+        { polarity: 1, rail: 0, col: 1 },
+        { polarity: -1, rail: 0, col: 7 },
+        { polarity: 1, rail: 1, col: 3 },
+        { polarity: -1, rail: 2, col: 5 },
+        { polarity: 1, rail: 3, col: 2 },
+        { polarity: -1, rail: 4, col: 6 }
+      ],
+      hearths: [
+        { col: 1.3, width: 1.18, maxHeat: 70, driftAmp: 0.85, driftSpeed: 0.22, phase: 0.0, migrationMode: 'slow_glide' },
+        { col: 3.1, width: 1.20, maxHeat: 70, driftAmp: 1.10, driftSpeed: 0.42, phase: 0.8, migrationMode: 'interval_reverse', reversePeriod: 4.5 },
+        { col: 4.5, width: 1.26, maxHeat: 70, driftAmp: 1.35, driftSpeed: 0.36, phase: 1.57, migrationMode: 'slow_glide' },
+        { col: 5.9, width: 1.20, maxHeat: 70, driftAmp: 1.10, driftSpeed: 0.42, phase: 2.6, migrationMode: 'interval_reverse', reversePeriod: 4.5 },
+        { col: 7.7, width: 1.18, maxHeat: 70, driftAmp: 0.85, driftSpeed: 0.22, phase: 3.14, migrationMode: 'slow_glide' }
+      ]
     }
   ];
 
@@ -151,6 +184,7 @@
     btnPauseRestart: document.getElementById('btn-pause-restart'),
     btnPauseMenu: document.getElementById('btn-pause-menu'),
     btnNextLevel: document.getElementById('btn-next-level'),
+    btnNextLevelLabel: document.getElementById('btn-next-level-label'),
     btnCompletionRestart: document.getElementById('btn-completion-restart'),
     btnCompletionMenu: document.getElementById('btn-completion-menu'),
     btnCompletionAwards: document.getElementById('btn-completion-awards'),
@@ -216,6 +250,8 @@
     anaL1Bar: document.getElementById('ana-l1-bar'),
     anaL2Meta: document.getElementById('ana-l2-meta'),
     anaL2Bar: document.getElementById('ana-l2-bar'),
+    anaL3Meta: document.getElementById('ana-l3-meta'),
+    anaL3Bar: document.getElementById('ana-l3-bar'),
     anaEffSynergyVal: document.getElementById('ana-eff-synergy-val'),
     anaEffSynergyBar: document.getElementById('ana-eff-synergy-bar'),
     anaEffUptimeVal: document.getElementById('ana-eff-uptime-val'),
@@ -765,6 +801,7 @@
     dampenerCycleNorm: 0,
     dampenerLastBeat: -1,
     dampenerPhaseState: 'TELEGRAPH',
+    dampenerGroupState: ['TELEGRAPH', 'RELEASE'],
     lastHudKey: '',
 
     // Cinematic & Camera State
@@ -810,6 +847,7 @@
     staticCanvas: null,
     staticDpr: 0,
     staticRailCount: -1,
+    staticTheme: '',
     staticDirty: true,
     orbNormal: null,
     orbSynergy: null,
@@ -1678,7 +1716,8 @@
       stabilityLostTotal: 0,
       levels: {
         1: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
-        2: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 }
+        2: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
+        3: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 }
       },
       history: []
     };
@@ -1715,7 +1754,7 @@
         statsStore.bestGrade = parsed.bestGrade;
       }
       if (parsed.levels && typeof parsed.levels === 'object') {
-        for (const lvlKey of ['1', '2']) {
+        for (const lvlKey of ['1', '2', '3']) {
           const src = parsed.levels[lvlKey];
           if (!src || typeof src !== 'object') continue;
           const dst = statsStore.levels[lvlKey];
@@ -1734,10 +1773,11 @@
         for (let i = 0; i < parsed.history.length && valid.length < 10; i++) {
           const item = parsed.history[i];
           if (!item || typeof item !== 'object') continue;
-          const lvl = Number(item.level) === 2 ? 2 : 1;
+          const rawLvl = Number(item.level);
+          const lvl = rawLvl === 3 ? 3 : (rawLvl === 2 ? 2 : 1);
           const won = Boolean(item.won);
           const energy = Math.max(0, safeFinite(Number(item.energy), 0));
-          const target = Math.max(1, safeFinite(Number(item.target), lvl === 2 ? 180 : 100));
+          const target = Math.max(1, safeFinite(Number(item.target), lvl === 3 ? 230 : (lvl === 2 ? 180 : 100)));
           const stability = Math.max(0, Math.min(100, safeFinite(Number(item.stability), 0)));
           const timeSec = Math.max(0, safeFinite(Number(item.timeSec), 0));
           const score = Math.max(0, Math.round(safeFinite(Number(item.score), 0)));
@@ -1811,8 +1851,10 @@
 
     const l1 = statsStore.levels['1'];
     const l2 = statsStore.levels['2'];
+    const l3 = statsStore.levels['3'];
     const l1Pct = l1.attempts > 0 ? Math.min(100, Math.round((l1.wins / l1.attempts) * 100)) : 0;
     const l2Pct = l2.attempts > 0 ? Math.min(100, Math.round((l2.wins / l2.attempts) * 100)) : 0;
+    const l3Pct = l3 && l3.attempts > 0 ? Math.min(100, Math.round((l3.wins / l3.attempts) * 100)) : 0;
     if (dom.anaL1Meta) {
       const bestT1 = l1.bestTimeSec !== null ? formatDurationMMSS(l1.bestTimeSec) : '--';
       dom.anaL1Meta.textContent = `${l1.wins}W / ${l1.attempts}A · Best ${bestT1}`;
@@ -1823,6 +1865,11 @@
       dom.anaL2Meta.textContent = `${l2.wins}W / ${l2.attempts}A · Best ${bestT2}`;
     }
     if (dom.anaL2Bar) dom.anaL2Bar.style.width = `${l2Pct}%`;
+    if (dom.anaL3Meta && l3) {
+      const bestT3 = l3.bestTimeSec !== null ? formatDurationMMSS(l3.bestTimeSec) : '--';
+      dom.anaL3Meta.textContent = `${l3.wins}W / ${l3.attempts}A · Best ${bestT3}`;
+    }
+    if (dom.anaL3Bar) dom.anaL3Bar.style.width = `${l3Pct}%`;
 
     if (dom.anaEffSynergyVal) dom.anaEffSynergyVal.textContent = `${synergyEff}%`;
     if (dom.anaEffSynergyBar) dom.anaEffSynergyBar.style.width = `${synergyEff}%`;
@@ -1986,6 +2033,8 @@
     sim.dampenerCycleNorm = 0;
     sim.dampenerLastBeat = -1;
     sim.dampenerPhaseState = 'TELEGRAPH';
+    sim.dampenerGroupState[0] = 'TELEGRAPH';
+    sim.dampenerGroupState[1] = 'RELEASE';
     sim.lastHudKey = '';
     sim.levelBannerTimer = 0;
     sim.cameraShake = 0;
@@ -2035,6 +2084,9 @@
         widthPx: (h.width / denom) * usable,
         driftAmp: h.driftAmp,
         driftSpeed: h.driftSpeed,
+        migrationMode: h.migrationMode || 'sine',
+        reversePeriod: Number.isFinite(h.reversePeriod) && h.reversePeriod > 0 ? h.reversePeriod : 4.5,
+        driftDir: 0,
         driftMinX,
         driftMaxX,
         phase: h.phase,
@@ -2090,7 +2142,8 @@
       spawnEmberParticle(true);
     }
 
-    if (renderCache.staticRailCount !== cfg.railCount) {
+    if (renderCache.staticRailCount !== cfg.railCount ||
+        renderCache.staticTheme !== (cfg.galleryTheme ? 'gallery' : 'amphitheater')) {
       renderCache.staticDirty = true;
     }
 
@@ -2140,11 +2193,14 @@
     const cfg = sim.level;
     if (!cfg.hasDampeners) return;
 
-    const count = 2 + (Math.random() < 0.45 ? 1 : 0);
+    const staggered = Boolean(cfg.dampenerStaggered);
+    const count = staggered
+      ? (Math.random() < 0.55 ? 4 : 3)
+      : (2 + (Math.random() < 0.45 ? 1 : 0));
     const wave = [];
     let attempts = 0;
 
-    while (wave.length < count && attempts < 60) {
+    while (wave.length < count && attempts < 70) {
       attempts++;
       const rail = Math.floor(Math.random() * cfg.railCount);
       const colStart = Math.floor(Math.random() * (cfg.colCount - 1));
@@ -2154,6 +2210,7 @@
 
       const x1 = getColX(colStart, cfg.colCount) - 34;
       const x2 = getColX(colStart + 1, cfg.colCount) + 34;
+      const group = staggered ? (wave.length % 2) : 0;
       wave.push({
         rail,
         colStart,
@@ -2161,12 +2218,15 @@
         x: (x1 + x2) * 0.5,
         w: x2 - x1,
         y: getRailY(rail, cfg.railCount),
-        state: 'TELEGRAPH',
+        group,
+        state: group === 1 ? 'RELEASE' : 'TELEGRAPH',
         clampAmount: 0
       });
     }
     sim.dampeners = wave;
     sim.dampenerPhaseState = 'TELEGRAPH';
+    sim.dampenerGroupState[0] = 'TELEGRAPH';
+    sim.dampenerGroupState[1] = 'RELEASE';
     sim.dampenerLastBeat = -1;
   }
 
@@ -2469,8 +2529,12 @@
             ? 'Heat gradients mastered across the two-node thermopile! The Auxiliary Door is fully powered and unsealed.'
             : `Thermal equilibrium achieved in ${sim.level.name}. The bronze vault door has unsealed.`;
       }
-      const hasNext = sim.selectedLevelIndex < LEVELS.length - 1;
+      const nextIdx = sim.selectedLevelIndex + 1;
+      const hasNext = nextIdx < LEVELS.length;
       if (dom.btnNextLevel) dom.btnNextLevel.classList.toggle('hidden', !hasNext);
+      if (hasNext && dom.btnNextLevelLabel) {
+        dom.btnNextLevelLabel.textContent = `CONTINUE TO LEVEL ${lvlNum + 1}`;
+      }
       safeFocus(hasNext ? dom.btnNextLevel : dom.btnCompletionRestart);
       audio.playDoorUnlock();
       audio.playVictoryChord();
@@ -3081,8 +3145,20 @@
       h.beingHarvested = false;
 
       if (h.driftAmp > 0) {
-        h.currentCol = h.baseCol + Math.sin(sim.elapsedPlayTime * h.driftSpeed + h.phase) * h.driftAmp;
+        const prevCol = h.currentCol;
+        if (h.migrationMode === 'interval_reverse') {
+          const period = Math.max(0.5, h.reversePeriod || 4.5);
+          const offsetTime = sim.elapsedPlayTime + (h.phase / (Math.PI * 2)) * period;
+          const phaseNorm = (offsetTime % (period * 2)) / period;
+          const tri = phaseNorm <= 1 ? (phaseNorm * 2 - 1) : (3 - phaseNorm * 2);
+          h.currentCol = h.baseCol + tri * h.driftAmp;
+        } else {
+          h.currentCol = h.baseCol + Math.sin(sim.elapsedPlayTime * h.driftSpeed + h.phase) * h.driftAmp;
+        }
         h.currentCol = Math.max(0.4, Math.min(cfg.colCount - 1.4, h.currentCol));
+        const colDelta = h.currentCol - prevCol;
+        if (colDelta > 0.0005) h.driftDir = 1;
+        else if (colDelta < -0.0005) h.driftDir = -1;
         h.x = getColX(h.currentCol, cfg.colCount);
       }
 
@@ -3113,7 +3189,7 @@
       spawnEmberParticle(false);
     }
 
-    // 2. Update Off-Beat Acoustic Dampeners (Level 2 only)
+    // 2. Update Off-Beat Acoustic Dampeners (Level 2 uniform or Level 3 staggered)
     if (cfg.hasDampeners && cfg.dampenerBpm > 0) {
       const beatDuration = 60 / cfg.dampenerBpm;
       const cycleDuration = beatDuration * 4;
@@ -3129,54 +3205,113 @@
       const currentBeat = Math.min(3, Math.floor(norm * 4));
       if (currentBeat !== sim.dampenerLastBeat) {
         sim.dampenerLastBeat = currentBeat;
-        if (norm < 0.48) {
+        const tickCutoff = cfg.dampenerStaggered ? 0.62 : 0.48;
+        if (norm < tickCutoff) {
           audio.playDampenerTick(currentBeat);
         }
       }
 
-      const nextPhase = norm < 0.48 ? 'TELEGRAPH' : (norm < 0.84 ? 'CLAMPED' : 'RELEASE');
-      if (nextPhase === 'CLAMPED' && sim.dampenerPhaseState !== 'CLAMPED') {
-        audio.playDampenerClamp();
-        if (settingsStore.screenShake && !isReducedMotionEffective()) {
-          sim.cameraShake = Math.max(sim.cameraShake, 0.45 * getAnimScale());
+      const jawCloseLerp = 1 - Math.exp(-16 * dt);
+      const jawOpenLerp = 1 - Math.exp(-8 * dt);
+      const burstPerNode = isReducedMotionEffective() ? 2 : (getVfxLevel() === 0 ? 2 : 6);
+
+      if (cfg.dampenerStaggered) {
+        const groupPhases = [
+          norm < 0.38 ? 'TELEGRAPH' : (norm < 0.70 ? 'CLAMPED' : 'RELEASE'),
+          norm < 0.22 ? 'RELEASE' : (norm < 0.62 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
+        ];
+
+        for (let g = 0; g < 2; g++) {
+          const gPhase = groupPhases[g];
+          if (gPhase === 'CLAMPED' && sim.dampenerGroupState[g] !== 'CLAMPED') {
+            audio.playDampenerClamp();
+            if (settingsStore.screenShake && !isReducedMotionEffective()) {
+              sim.cameraShake = Math.max(sim.cameraShake, 0.42 * getAnimScale());
+            }
+            let hitAnyGroupClamp = false;
+            for (const n of sim.nodes) {
+              if (sim.draggingNodeId === n.id) continue;
+              const hitDampener = sim.dampeners.some(
+                (d) => (d.group || 0) === g && d.rail === n.rail && (n.col === d.colStart || n.col === d.colEnd)
+              );
+              if (hitDampener) {
+                hitAnyGroupClamp = true;
+                n.clampFlash = 1.0;
+                for (let k = 0; k < burstPerNode; k++) {
+                  spawnSpark(n.x, n.y, k % 2 === 0 ? '#c48cff' : '#ff8c7a');
+                }
+              }
+            }
+            if (hitAnyGroupClamp) {
+              currentDampenerStreak = 0;
+            } else {
+              currentDampenerStreak++;
+              if (currentDampenerStreak > achStore.progress.maxDampenerStreak) {
+                achStore.progress.maxDampenerStreak = currentDampenerStreak;
+                achDirty = true;
+              }
+            }
+          }
+          sim.dampenerGroupState[g] = gPhase;
         }
-        const burstPerNode = isReducedMotionEffective() ? 2 : (getVfxLevel() === 0 ? 2 : 6);
-        let hitAnyThisClamp = false;
-        for (const n of sim.nodes) {
-          if (sim.draggingNodeId === n.id) continue;
-          const hitDampener = sim.dampeners.some(
-            (d) => d.rail === n.rail && (n.col === d.colStart || n.col === d.colEnd)
-          );
-          if (hitDampener) {
-            hitAnyThisClamp = true;
-            n.clampFlash = 1.0;
-            for (let k = 0; k < burstPerNode; k++) {
-              spawnSpark(n.x, n.y, k % 2 === 0 ? '#c48cff' : '#ff8c7a');
+
+        let anyClamped = false;
+        let anyTelegraph = false;
+        for (const d of sim.dampeners) {
+          const g = d.group === 1 ? 1 : 0;
+          const phaseForD = groupPhases[g];
+          d.state = phaseForD;
+          if (phaseForD === 'CLAMPED') anyClamped = true;
+          else if (phaseForD === 'TELEGRAPH') anyTelegraph = true;
+          const targetClamp = phaseForD === 'CLAMPED' ? 1 : 0;
+          const rate = phaseForD === 'CLAMPED' ? jawCloseLerp : jawOpenLerp;
+          d.clampAmount += (targetClamp - d.clampAmount) * rate;
+          if (d.clampAmount < 0.001) d.clampAmount = 0;
+          if (d.clampAmount > 0.999) d.clampAmount = 1;
+        }
+        sim.dampenerPhaseState = anyClamped ? 'CLAMPED' : (anyTelegraph ? 'TELEGRAPH' : 'RELEASE');
+      } else {
+        const nextPhase = norm < 0.48 ? 'TELEGRAPH' : (norm < 0.84 ? 'CLAMPED' : 'RELEASE');
+        if (nextPhase === 'CLAMPED' && sim.dampenerPhaseState !== 'CLAMPED') {
+          audio.playDampenerClamp();
+          if (settingsStore.screenShake && !isReducedMotionEffective()) {
+            sim.cameraShake = Math.max(sim.cameraShake, 0.45 * getAnimScale());
+          }
+          let hitAnyThisClamp = false;
+          for (const n of sim.nodes) {
+            if (sim.draggingNodeId === n.id) continue;
+            const hitDampener = sim.dampeners.some(
+              (d) => d.rail === n.rail && (n.col === d.colStart || n.col === d.colEnd)
+            );
+            if (hitDampener) {
+              hitAnyThisClamp = true;
+              n.clampFlash = 1.0;
+              for (let k = 0; k < burstPerNode; k++) {
+                spawnSpark(n.x, n.y, k % 2 === 0 ? '#c48cff' : '#ff8c7a');
+              }
+            }
+          }
+          if (hitAnyThisClamp) {
+            currentDampenerStreak = 0;
+          } else {
+            currentDampenerStreak++;
+            if (currentDampenerStreak > achStore.progress.maxDampenerStreak) {
+              achStore.progress.maxDampenerStreak = currentDampenerStreak;
+              achDirty = true;
             }
           }
         }
-        if (hitAnyThisClamp) {
-          currentDampenerStreak = 0;
-        } else {
-          currentDampenerStreak++;
-          if (currentDampenerStreak > achStore.progress.maxDampenerStreak) {
-            achStore.progress.maxDampenerStreak = currentDampenerStreak;
-            achDirty = true;
-          }
+        sim.dampenerPhaseState = nextPhase;
+
+        const targetClamp = nextPhase === 'CLAMPED' ? 1 : 0;
+
+        for (const d of sim.dampeners) {
+          d.state = nextPhase;
+          const rate = nextPhase === 'CLAMPED' ? jawCloseLerp : jawOpenLerp;
+          d.clampAmount += (targetClamp - d.clampAmount) * rate;
+          if (d.clampAmount < 0.001) d.clampAmount = 0;
+          if (d.clampAmount > 0.999) d.clampAmount = 1;
         }
-      }
-      sim.dampenerPhaseState = nextPhase;
-
-      const jawCloseLerp = 1 - Math.exp(-16 * dt);
-      const jawOpenLerp = 1 - Math.exp(-8 * dt);
-      const targetClamp = nextPhase === 'CLAMPED' ? 1 : 0;
-
-      for (const d of sim.dampeners) {
-        d.state = nextPhase;
-        const rate = nextPhase === 'CLAMPED' ? jawCloseLerp : jawOpenLerp;
-        d.clampAmount += (targetClamp - d.clampAmount) * rate;
-        if (d.clampAmount < 0.001) d.clampAmount = 0;
-        if (d.clampAmount > 0.999) d.clampAmount = 1;
       }
     }
 
@@ -3577,21 +3712,51 @@
     }
   }
 
-  function drawStaticArchitecture(targetCtx, railCount) {
+  function drawStaticArchitecture(targetCtx, railCount, themeKey = 'amphitheater') {
     targetCtx.save();
+    const isGallery = themeKey === 'gallery';
 
     // Recessed acoustic vault coffer arches & perspective pilasters in background
     const pilasterXs = [58, 1228];
     for (const px of pilasterXs) {
       const pGrad = targetCtx.createLinearGradient(px - 22, 0, px + 22, 0);
-      pGrad.addColorStop(0, '#140c0a');
-      pGrad.addColorStop(0.5, '#2b1a13');
-      pGrad.addColorStop(1, '#100908');
+      pGrad.addColorStop(0, isGallery ? '#180e16' : '#140c0a');
+      pGrad.addColorStop(0.5, isGallery ? '#3a2229' : '#2b1a13');
+      pGrad.addColorStop(1, isGallery ? '#140a12' : '#100908');
       targetCtx.fillStyle = pGrad;
       targetCtx.fillRect(px - 20, 62, 40, STAGE.hearthY - 68);
-      targetCtx.strokeStyle = 'rgba(205, 133, 63, 0.16)';
+      targetCtx.strokeStyle = isGallery ? 'rgba(235, 168, 108, 0.28)' : 'rgba(205, 133, 63, 0.16)';
       targetCtx.lineWidth = 1;
       targetCtx.strokeRect(px - 20, 62, 40, STAGE.hearthY - 68);
+    }
+
+    // Harmonic Ember Gallery: twin vaulted gallery colonnade arches & sculpted bronze harmonic finials
+    if (isGallery) {
+      for (const bayCenter of [350, 800]) {
+        targetCtx.strokeStyle = 'rgba(224, 152, 92, 0.16)';
+        targetCtx.lineWidth = 2.2;
+        targetCtx.beginPath();
+        targetCtx.ellipse(bayCenter, 420, 210, 260, 0, Math.PI, Math.PI * 2);
+        targetCtx.stroke();
+
+        targetCtx.strokeStyle = 'rgba(196, 132, 232, 0.09)';
+        targetCtx.lineWidth = 1.4;
+        targetCtx.beginPath();
+        targetCtx.ellipse(bayCenter, 420, 178, 224, 0, Math.PI, Math.PI * 2);
+        targetCtx.stroke();
+
+        // Gallery cornice medallion at arch keystone
+        targetCtx.fillStyle = 'rgba(224, 162, 94, 0.22)';
+        targetCtx.beginPath();
+        targetCtx.arc(bayCenter, 160, 8, 0, Math.PI * 2);
+        targetCtx.fill();
+      }
+      // Upper acoustic gallery frieze beam
+      targetCtx.fillStyle = 'rgba(42, 24, 28, 0.35)';
+      targetCtx.fillRect(92, 118, 1088, 10);
+      targetCtx.strokeStyle = 'rgba(232, 166, 98, 0.22)';
+      targetCtx.lineWidth = 1;
+      targetCtx.strokeRect(92, 118, 1088, 10);
     }
 
     // Subtle stepped acoustic amphitheater tiers behind stage
@@ -3737,21 +3902,23 @@
     targetCtx.restore();
   }
 
-  function ensureStaticLayer(dpr, railCount) {
+  function ensureStaticLayer(dpr, railCount, themeKey = 'amphitheater') {
     if (!renderCache.staticDirty &&
         renderCache.staticCanvas &&
         renderCache.staticDpr === dpr &&
-        renderCache.staticRailCount === railCount) {
+        renderCache.staticRailCount === railCount &&
+        renderCache.staticTheme === themeKey) {
       return true;
     }
     const off = createOffscreenCanvas(WORLD_W * dpr, WORLD_H * dpr);
     if (!off) return false;
     off.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     off.ctx.clearRect(0, 0, WORLD_W, WORLD_H);
-    drawStaticArchitecture(off.ctx, railCount);
+    drawStaticArchitecture(off.ctx, railCount, themeKey);
     renderCache.staticCanvas = off.canvas;
     renderCache.staticDpr = dpr;
     renderCache.staticRailCount = railCount;
+    renderCache.staticTheme = themeKey;
     renderCache.staticDirty = false;
     return true;
   }
@@ -3910,10 +4077,11 @@
   function renderAmphitheaterArchitecture() {
     ensureOrbSprites();
     const railCount = sim.level.railCount;
-    if (ensureStaticLayer(sim.view.dpr, railCount) && renderCache.staticCanvas) {
+    const themeKey = sim.level.galleryTheme ? 'gallery' : 'amphitheater';
+    if (ensureStaticLayer(sim.view.dpr, railCount, themeKey) && renderCache.staticCanvas) {
       ctx.drawImage(renderCache.staticCanvas, 0, 0, WORLD_W, WORLD_H);
     } else {
-      drawStaticArchitecture(ctx, railCount);
+      drawStaticArchitecture(ctx, railCount, themeKey);
     }
 
     const topBound = railCount === 1 ? getRailY(0, 1) - 64 : STAGE.top - 30;
@@ -4031,14 +4199,26 @@
       const intensity = sim.state === STATES.MENU ? 0.72 : h.intensity;
       const heatRatio = sim.state === STATES.MENU ? 1 : (h.maxHeat > 0 ? h.availableHeat / h.maxHeat : 0);
 
-      // Subtle bronze drift guide rail beneath drifting Level 2 hearths (cached bounds)
+      // Subtle bronze drift guide rail & migration direction indicator beneath moving hearths
       if (h.driftAmp > 0 && sim.state !== STATES.MENU) {
-        ctx.strokeStyle = 'rgba(196, 126, 62, 0.25)';
+        ctx.strokeStyle = sim.level.galleryTheme ? 'rgba(235, 168, 92, 0.34)' : 'rgba(196, 126, 62, 0.25)';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(h.driftMinX, STAGE.hearthY + 8);
         ctx.lineTo(h.driftMaxX, STAGE.hearthY + 8);
         ctx.stroke();
+
+        if (sim.level.galleryTheme && h.driftDir !== 0 && h.availableHeat > 0) {
+          const tipX = h.x + h.driftDir * (h.widthPx * 0.42 + 6);
+          const arrowDir = h.driftDir;
+          ctx.fillStyle = h.migrationMode === 'interval_reverse' ? '#ffd166' : '#e8a258';
+          ctx.beginPath();
+          ctx.moveTo(tipX + arrowDir * 6, STAGE.hearthY + 8);
+          ctx.lineTo(tipX - arrowDir * 2, STAGE.hearthY + 4);
+          ctx.lineTo(tipX - arrowDir * 2, STAGE.hearthY + 12);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
 
       // Volumetric rising heat plume & staggered thermal distortion ribbons
@@ -4835,28 +5015,36 @@
     if (!sim.level.hasDampeners || sim.state === STATES.MENU) return;
 
     const norm = sim.dampenerCycleNorm;
-    const telegraphProgress = Math.min(1, norm / 0.48);
+    const isStaggered = Boolean(sim.level.dampenerStaggered);
 
     ctx.save();
     for (const d of sim.dampeners) {
       const halfW = d.w * 0.5;
       const x = d.x - halfW;
       const y = d.y;
+      const grp = d.group === 1 ? 1 : 0;
+      const telegraphProgress = !isStaggered
+        ? Math.min(1, norm / 0.48)
+        : (grp === 0 ? Math.min(1, norm / 0.38) : Math.max(0, Math.min(1, (norm - 0.22) / 0.40)));
 
       if (d.state === 'TELEGRAPH') {
         const blink = isReducedMotionEffective() ? 0.45 : (0.35 + 0.35 * Math.sin(sim.time * 18));
-        ctx.strokeStyle = `rgba(255, 136, 92, ${blink + 0.28})`;
+        ctx.strokeStyle = grp === 1
+          ? `rgba(196, 140, 255, ${blink + 0.28})`
+          : `rgba(255, 136, 92, ${blink + 0.28})`;
         ctx.lineWidth = 2;
         ctx.setLineDash([6, 4]);
         roundRect(ctx, x, y - 22, d.w, 44, 8);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = `rgba(255, 110, 64, ${blink * 0.32})`;
+        ctx.fillStyle = grp === 1
+          ? `rgba(164, 96, 232, ${blink * 0.28})`
+          : `rgba(255, 110, 64, ${blink * 0.32})`;
         ctx.fill();
 
         // Diagonal hazard hash marks (non-color cue for incoming dampener clamp zone)
-        ctx.strokeStyle = 'rgba(255, 188, 128, 0.42)';
+        ctx.strokeStyle = grp === 1 ? 'rgba(218, 178, 255, 0.42)' : 'rgba(255, 188, 128, 0.42)';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         for (let hx = x + 14; hx < x + d.w - 14; hx += 18) {
@@ -4869,9 +5057,16 @@
         ctx.fillStyle = 'rgba(18, 12, 14, 0.85)';
         roundRect(ctx, x + 8, y - 28, d.w - 16, 5, 2);
         ctx.fill();
-        ctx.fillStyle = '#ff9852';
+        ctx.fillStyle = grp === 1 ? '#c48cff' : '#ff9852';
         roundRect(ctx, x + 8, y - 28, (d.w - 16) * telegraphProgress, 5, 2);
         ctx.fill();
+
+        if (isStaggered) {
+          ctx.fillStyle = grp === 1 ? '#e2c2ff' : '#ffd199';
+          ctx.font = '700 9px Consolas, monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText(grp === 1 ? 'WARN B' : 'WARN A', x + 10, y - 10);
+        }
 
         // Highlight any node currently threatened by this incoming dampener
         for (const n of sim.nodes) {
@@ -5202,6 +5397,7 @@
 
     const norm = sim.dampenerCycleNorm;
     const activeClamp = sim.dampeners.some((d) => d.state === 'CLAMPED');
+    const isStaggered = Boolean(sim.level.dampenerStaggered);
 
     const boxX = 758;
     const boxY = 104;
@@ -5221,16 +5417,27 @@
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = activeClamp ? '#ff9d87' : '#ffd166';
-    ctx.fillText(activeClamp ? 'DAMPENER: CLAMPED!' : 'OFF-BEAT TIMING:', boxX + 10, boxY + 17);
+    const boxLabel = activeClamp
+      ? 'DAMPENER: CLAMPED!'
+      : (isStaggered ? 'STAGGER 84 BPM:' : 'OFF-BEAT TIMING:');
+    ctx.fillText(boxLabel, boxX + 10, boxY + 17);
 
-    // 4-beat measure track with off-beat strike zone highlight
+    // 4-beat measure track with off-beat / staggered strike zone highlight
     const trackX = boxX + 132;
     const trackW = 126;
     const trackY = boxY + 17;
 
-    // Off-beat clamp window highlight (0.48..0.84)
-    ctx.fillStyle = 'rgba(255, 92, 74, 0.28)';
-    ctx.fillRect(trackX + trackW * 0.48, trackY - 6, trackW * 0.36, 12);
+    if (isStaggered) {
+      // Group A strike window (0.38..0.70) & Staggered Group B window (0.62..0.94)
+      ctx.fillStyle = 'rgba(255, 92, 74, 0.28)';
+      ctx.fillRect(trackX + trackW * 0.38, trackY - 6, trackW * 0.32, 6);
+      ctx.fillStyle = 'rgba(184, 112, 255, 0.32)';
+      ctx.fillRect(trackX + trackW * 0.62, trackY, trackW * 0.32, 6);
+    } else {
+      // Off-beat clamp window highlight (0.48..0.84)
+      ctx.fillStyle = 'rgba(255, 92, 74, 0.28)';
+      ctx.fillRect(trackX + trackW * 0.48, trackY - 6, trackW * 0.36, 12);
+    }
 
     ctx.strokeStyle = 'rgba(205, 133, 63, 0.45)';
     ctx.lineWidth = 2;
@@ -5249,10 +5456,15 @@
       ctx.fill();
     }
 
-    // Off-beat clamp onset marker at norm=0.48
-    const strikeX = trackX + trackW * 0.48;
+    // Clamp onset marker(s)
+    const strikeX = trackX + trackW * (isStaggered ? 0.38 : 0.48);
     ctx.fillStyle = activeClamp ? '#ff6b57' : '#ff9852';
     ctx.fillRect(strikeX - 1.5, trackY - 7, 3, 14);
+    if (isStaggered) {
+      const strikeBX = trackX + trackW * 0.62;
+      ctx.fillStyle = activeClamp ? '#d7a8ff' : '#b876ff';
+      ctx.fillRect(strikeBX - 1.5, trackY - 7, 3, 14);
+    }
 
     // Playhead cursor
     const headX = trackX + trackW * Math.min(1, norm);

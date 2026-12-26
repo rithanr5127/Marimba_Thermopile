@@ -13,7 +13,7 @@ In **MARIMBA THERMOPILE**, you operate an acoustic-thermal energy network built 
 
 ## Key Features
 
-- **Four Complete Playable Chambers**: Introductory single-rail amphitheater (`100 TH`), advanced five-rail amphitheater (`180 TH`) with drifting hearths and `76 BPM` off-beat dampeners, **Harmonic Ember Gallery** (`230 TH`) with `5` migrating hearths and `84 BPM` staggered dampeners, and **Resonance Storm Foundry** (`280 TH`) with thermal vent pulses and `92 BPM` alternating dampener lanes.
+- **Five Complete Playable Chambers**: Introductory single-rail amphitheater (`100 TH`), advanced five-rail amphitheater (`180 TH`) with drifting hearths and `76 BPM` off-beat dampeners, **Harmonic Ember Gallery** (`230 TH`) with `5` migrating hearths and `84 BPM` staggered dampeners, **Resonance Storm Foundry** (`280 TH`) with thermal vent pulses and `92 BPM` alternating lanes, and **Grand Thermopile Crucible** (`340 TH`) with `6` migrating hearths, `100 BPM` overlapping dampener waves, and timed thermal surge cycles.
 - **Dynamic Amphitheater Visuals & Cinematics**: Pre-baked bronze architecture, glowing brazier bounce lighting, heat shimmer ribbons, resonant harmonic rails, smooth auxiliary door unsealing/parting animations, opening intro sequence (with `Skip Intro`), state crossfade curtains, and pooled particle effects.
 - **Interactive Achievements & Rewards**: `8` milestone achievements across **Bronze**, **Silver**, **Gold**, and **Special** tiers with conductor rank progression, animated unlock toasts, collection filtering (`All`, `Unlocked`, `Locked`), synthesized chimes, and `localStorage` persistence.
 - **Player Statistics & Analytics**: Live tracking of total games played, playtime, win/loss ratio, best score and performance grade, harvesting rate, synergy & stability efficiency charts, recent run history, `localStorage` persistence, and two-step reset confirmation.
@@ -25,7 +25,7 @@ In **MARIMBA THERMOPILE**, you operate an acoustic-thermal energy network built 
 1. **Harvest Heat Gradients**: Position thermopile nodes above active cooling ember hearths before all hearth heat cools or is consumed.
 2. **Enforce Rail Polarity Rules**: Never allow two identical charges to occupy the same rail simultaneously. Separate conflicting nodes or flip polarity with `Space` / **Flip Charge**.
 3. **Maintain System Stability**: Rail shorts and dampener clamp hits drain stability (`0–100%`). When the network is safe, stability gradually recovers. If stability reaches `0%` or total remaining ember heat drops to `0` before the goal, the chamber collapses.
-4. **Power & Open the Auxiliary Door**: Deliver `100 TH` in Level 01, `180 TH` in Level 02, `230 TH` in Level 03, or `280 TH` in Level 04. At `75%` charge the deadbolts unlatch; at `100%` the bronze vault door unseals and opens.
+4. **Power & Open the Auxiliary Door**: Deliver `100 TH` in Level 01, `180 TH` in Level 02, `230 TH` in Level 03, `280 TH` in Level 04, or `340 TH` in Level 05. At `75%` charge the deadbolts unlatch; at `100%` the bronze vault door unseals and opens.
 
 ## Level Details
 
@@ -58,6 +58,15 @@ In **MARIMBA THERMOPILE**, you operate an acoustic-thermal energy network built 
 - **Hazards**:
   - **Thermal Vent Pulses** cycling across selected rail/column zones (`WARN` -> `ACTIVE` -> `RECOVER`), reducing harvest efficiency to `32%` inside active vent columns until nodes reposition or the vent recovers
   - **92 BPM Alternating Dampener Lanes**, alternating warning and clamp states between even (`R1/R3/R5`) and odd (`R2/R4`) rails across each cycle
+
+### Level 05 — Grand Thermopile Crucible (Finale)
+- **Rails & Slots**: `5` horizontal metallic rails (`9` columns each, `45` total rail stations) framing a central glowing thermal furnace
+- **Nodes**: `6` independently controllable nodes (`3 +` and `3 −`)
+- **Ember Sources**: `6` migrating cooling hearths (`80 TH` each, `480 TH` total potential) mixing slow glides, interval reversals, and counter-harmonic sweeps
+- **Auxiliary Door Target**: `340 TH` (progressive bronze unlock sequence & final vault victory)
+- **Hazards & Dynamics**:
+  - **Thermal Surge Cycles** cycling through `CALM` (`1.0x`), `CHARGING` (`+15%`), `OVERDRIVE` (`+50%`), and `THERMAL DIP` (`-30%`) harvesting efficiency multipliers
+  - **100 BPM Overlapping Dampener Waves** (`Wave I` and overlapping `Wave II`) requiring sharp anticipation while leaving safe rail slots reachable
 
 ## Controls
 
@@ -116,9 +125,9 @@ Then open `http://localhost:8080` in your browser.
 
 Automated verification was run with Node.js (`v24.18.0`) syntax validation (`node --check game.js`) and **25 headless VM DOM/Canvas/Web Audio verification suites** covering:
 
-- Full HTML/JS DOM wiring audit (`140`+ IDs, `40`+ buttons, `0` unwired buttons, `6` modal dialogs) and complete end-to-end Level 01 (`100 TH`), Level 02 (`180 TH`), Level 03 (`230 TH`), and Level 04 (`280 TH`) playthroughs, pauses, restarts, short collapses, and ember exhaustion defeats
+- Full HTML/JS DOM wiring audit (`150`+ IDs, `43` buttons, `0` unwired buttons, `6` modal dialogs) and complete end-to-end Level 01 (`100 TH`), Level 02 (`180 TH`), Level 03 (`230 TH`), Level 04 (`280 TH`), and Level 05 (`340 TH`) playthroughs, pauses, restarts, short collapses, and ember exhaustion defeats
 - Six-node / five-rail positioning, slot collision checks, symmetric directional hopping, touch dragging, and mid-drag polarity flipping
-- Charge-contact shorts, opposite-charge synergy, ember heat conservation, synchronized ember migration, thermal vent pulse harvest reduction/recovery, `76 BPM` Level 02 dampeners (`30 / 60 / 120` FPS), `84 BPM` staggered Level 03 dampeners, and `92 BPM` alternating dampener lanes in Level 04
+- Charge-contact shorts, opposite-charge synergy, ember heat conservation, synchronized & counter-harmonic ember migration, thermal vent pulse harvest reduction/recovery, thermal surge cycles, `76 BPM` Level 02 dampeners (`30 / 60 / 120` FPS), `84 BPM` staggered Level 03 dampeners, `92 BPM` alternating Level 04 dampeners, and `100 BPM` overlapping Level 05 waves
 - Achievements (`8/8`), player statistics/analytics (`localStorage` persistence & reset), cinematics/door celebration, settings & accessibility (`localStorage`, high contrast, touch assist, OS reduced-motion), multi-device optimization (`7` form factors, `0` idle hidden-tab `rAF`, `0` pointermove layout reads, `unload` listener cleanup), Web Audio polyphony/volume routing, and viewport layout across `8` resolutions
 
 Because headless Node verification runs without an interactive GPU/audio window (and Chrome DevTools remote debugging was unavailable in the final QA session), hardware audio output and live browser rendering should be opened directly via `index.html` or a local static server for final human visual/audio inspection.

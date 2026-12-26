@@ -807,6 +807,16 @@ kbd {
   color: #ffe299;
 }
 
+.difficulty-tag.crucible {
+  background: linear-gradient(90deg, rgba(255, 178, 56, 0.28), rgba(212, 68, 38, 0.28));
+  border-color: rgba(255, 218, 120, 0.78);
+  color: #fff2b8;
+}
+
+.level-card-finale {
+  grid-column: 1 / -1;
+}
+
 .level-card h3 {
   font-family: var(--font-display);
   font-size: 1.15rem;
@@ -1675,6 +1685,7 @@ kbd {
 .ana-bar-fill.ember { background: linear-gradient(90deg, #9e2d10 0%, #ff7b29 100%); }
 .ana-bar-fill.cyan { background: linear-gradient(90deg, #277d91 0%, #7ce5f7 100%); }
 .ana-bar-fill.bronze-storm { background: linear-gradient(90deg, #8c4814 0%, #ff9842 100%); }
+.ana-bar-fill.crucible-gold { background: linear-gradient(90deg, #b83814 0%, #ffd166 55%, #fff0b8 100%); }
 
 .ana-mini-bars-wrap {
   display: flex;

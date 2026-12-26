@@ -168,6 +168,41 @@
         { col: 6.0, width: 1.22, maxHeat: 80, driftAmp: 1.15, driftSpeed: 0.44, phase: 2.3, migrationMode: 'interval_reverse', reversePeriod: 4.0 },
         { col: 7.6, width: 1.20, maxHeat: 80, driftAmp: 0.90, driftSpeed: 0.26, phase: 3.0, migrationMode: 'slow_glide' }
       ]
+    },
+    {
+      id: 4,
+      code: '05',
+      name: 'Grand Thermopile Crucible',
+      objective: 'Power Grand Vault Door (340 TH) through thermal surges & overlapping 100 BPM dampeners',
+      railCount: 5,
+      colCount: 9,
+      energyTarget: 340,
+      ambientCoolRate: 0.18,
+      stabilityDecayPerShort: 22,
+      stabilityRecovery: 2.7,
+      baseHarvestRate: 4.8,
+      synergyMultiplier: 1.9,
+      hasDampeners: true,
+      dampenerBpm: 100,
+      dampenerOverlapping: true,
+      hasThermalSurges: true,
+      crucibleTheme: true,
+      initialNodes: [
+        { polarity: 1, rail: 0, col: 1 },
+        { polarity: -1, rail: 0, col: 7 },
+        { polarity: 1, rail: 1, col: 3 },
+        { polarity: -1, rail: 2, col: 5 },
+        { polarity: 1, rail: 3, col: 2 },
+        { polarity: -1, rail: 4, col: 6 }
+      ],
+      hearths: [
+        { col: 1.0, width: 1.15, maxHeat: 80, driftAmp: 0.70, driftSpeed: 0.25, phase: 0.0, migrationMode: 'slow_glide' },
+        { col: 2.4, width: 1.16, maxHeat: 80, driftAmp: 0.95, driftSpeed: 0.45, phase: 0.4, migrationMode: 'interval_reverse', reversePeriod: 3.8 },
+        { col: 3.9, width: 1.18, maxHeat: 80, driftAmp: 1.15, driftSpeed: 0.34, phase: 1.2, migrationMode: 'counter_harmonic' },
+        { col: 5.1, width: 1.18, maxHeat: 80, driftAmp: 1.15, driftSpeed: 0.34, phase: 4.34, migrationMode: 'counter_harmonic' },
+        { col: 6.6, width: 1.16, maxHeat: 80, driftAmp: 0.95, driftSpeed: 0.45, phase: 2.3, migrationMode: 'interval_reverse', reversePeriod: 3.8 },
+        { col: 8.0, width: 1.15, maxHeat: 80, driftAmp: 0.70, driftSpeed: 0.25, phase: 3.14, migrationMode: 'slow_glide' }
+      ]
     }
   ];
 
@@ -288,6 +323,8 @@
     anaL3Bar: document.getElementById('ana-l3-bar'),
     anaL4Meta: document.getElementById('ana-l4-meta'),
     anaL4Bar: document.getElementById('ana-l4-bar'),
+    anaL5Meta: document.getElementById('ana-l5-meta'),
+    anaL5Bar: document.getElementById('ana-l5-bar'),
     anaEffSynergyVal: document.getElementById('ana-eff-synergy-val'),
     anaEffSynergyBar: document.getElementById('ana-eff-synergy-bar'),
     anaEffUptimeVal: document.getElementById('ana-eff-uptime-val'),
@@ -858,6 +895,13 @@
     dampenerGroupState: ['TELEGRAPH', 'RELEASE'],
     thermalVents: [],
     ventCycleIndex: 0,
+    thermalSurge: {
+      phase: 'CALM',
+      timer: 4.5,
+      duration: 4.5,
+      multiplier: 1.0,
+      intensity: 0
+    },
     lastHudKey: '',
 
     // Cinematic & Camera State
@@ -1774,7 +1818,8 @@
         1: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
         2: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
         3: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
-        4: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 }
+        4: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
+        5: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 }
       },
       history: []
     };
@@ -1811,7 +1856,7 @@
         statsStore.bestGrade = parsed.bestGrade;
       }
       if (parsed.levels && typeof parsed.levels === 'object') {
-        for (const lvlKey of ['1', '2', '3', '4']) {
+        for (const lvlKey of ['1', '2', '3', '4', '5']) {
           const src = parsed.levels[lvlKey];
           if (!src || typeof src !== 'object') continue;
           const dst = statsStore.levels[lvlKey];
@@ -1831,10 +1876,10 @@
           const item = parsed.history[i];
           if (!item || typeof item !== 'object') continue;
           const rawLvl = Number(item.level);
-          const lvl = rawLvl === 4 ? 4 : (rawLvl === 3 ? 3 : (rawLvl === 2 ? 2 : 1));
+          const lvl = rawLvl === 5 ? 5 : (rawLvl === 4 ? 4 : (rawLvl === 3 ? 3 : (rawLvl === 2 ? 2 : 1)));
           const won = Boolean(item.won);
           const energy = Math.max(0, safeFinite(Number(item.energy), 0));
-          const target = Math.max(1, safeFinite(Number(item.target), lvl === 4 ? 280 : (lvl === 3 ? 230 : (lvl === 2 ? 180 : 100))));
+          const target = Math.max(1, safeFinite(Number(item.target), lvl === 5 ? 340 : (lvl === 4 ? 280 : (lvl === 3 ? 230 : (lvl === 2 ? 180 : 100)))));
           const stability = Math.max(0, Math.min(100, safeFinite(Number(item.stability), 0)));
           const timeSec = Math.max(0, safeFinite(Number(item.timeSec), 0));
           const score = Math.max(0, Math.round(safeFinite(Number(item.score), 0)));
@@ -1910,10 +1955,12 @@
     const l2 = statsStore.levels['2'];
     const l3 = statsStore.levels['3'];
     const l4 = statsStore.levels['4'];
+    const l5 = statsStore.levels['5'];
     const l1Pct = l1.attempts > 0 ? Math.min(100, Math.round((l1.wins / l1.attempts) * 100)) : 0;
     const l2Pct = l2.attempts > 0 ? Math.min(100, Math.round((l2.wins / l2.attempts) * 100)) : 0;
     const l3Pct = l3 && l3.attempts > 0 ? Math.min(100, Math.round((l3.wins / l3.attempts) * 100)) : 0;
     const l4Pct = l4 && l4.attempts > 0 ? Math.min(100, Math.round((l4.wins / l4.attempts) * 100)) : 0;
+    const l5Pct = l5 && l5.attempts > 0 ? Math.min(100, Math.round((l5.wins / l5.attempts) * 100)) : 0;
     if (dom.anaL1Meta) {
       const bestT1 = l1.bestTimeSec !== null ? formatDurationMMSS(l1.bestTimeSec) : '--';
       dom.anaL1Meta.textContent = `${l1.wins}W / ${l1.attempts}A · Best ${bestT1}`;
@@ -1934,6 +1981,11 @@
       dom.anaL4Meta.textContent = `${l4.wins}W / ${l4.attempts}A · Best ${bestT4}`;
     }
     if (dom.anaL4Bar) dom.anaL4Bar.style.width = `${l4Pct}%`;
+    if (dom.anaL5Meta && l5) {
+      const bestT5 = l5.bestTimeSec !== null ? formatDurationMMSS(l5.bestTimeSec) : '--';
+      dom.anaL5Meta.textContent = `${l5.wins}W / ${l5.attempts}A · Best ${bestT5}`;
+    }
+    if (dom.anaL5Bar) dom.anaL5Bar.style.width = `${l5Pct}%`;
 
     if (dom.anaEffSynergyVal) dom.anaEffSynergyVal.textContent = `${synergyEff}%`;
     if (dom.anaEffSynergyBar) dom.anaEffSynergyBar.style.width = `${synergyEff}%`;
@@ -2101,6 +2153,13 @@
     sim.dampenerGroupState[1] = 'RELEASE';
     sim.thermalVents = [];
     sim.ventCycleIndex = 0;
+    sim.thermalSurge = {
+      phase: 'CALM',
+      timer: 4.5,
+      duration: 4.5,
+      multiplier: 1.0,
+      intensity: 0
+    };
     sim.lastHudKey = '';
     sim.levelBannerTimer = 0;
     sim.cameraShake = 0;
@@ -2213,7 +2272,11 @@
       spawnEmberParticle(true);
     }
 
-    const expectedTheme = cfg.foundryTheme ? 'foundry' : (cfg.galleryTheme ? 'gallery' : 'amphitheater');
+    const expectedTheme = cfg.crucibleTheme
+      ? 'crucible'
+      : cfg.foundryTheme
+        ? 'foundry'
+        : (cfg.galleryTheme ? 'gallery' : 'amphitheater');
     if (renderCache.staticRailCount !== cfg.railCount ||
         renderCache.staticTheme !== expectedTheme) {
       renderCache.staticDirty = true;
@@ -2369,21 +2432,64 @@
     }
   }
 
+  function updateThermalSurge(dt) {
+    const cfg = sim.level;
+    if (!cfg.hasThermalSurges) return;
+
+    const surge = sim.thermalSurge;
+    surge.timer -= dt;
+    if (surge.timer <= 0) {
+      if (surge.phase === 'CALM') {
+        surge.phase = 'CHARGING';
+        surge.duration = 2.0;
+        surge.timer = 2.0;
+        surge.multiplier = 1.15;
+      } else if (surge.phase === 'CHARGING') {
+        surge.phase = 'OVERDRIVE';
+        surge.duration = 3.5;
+        surge.timer = 3.5;
+        surge.multiplier = 1.50;
+        audio.playVentPulse();
+      } else if (surge.phase === 'OVERDRIVE') {
+        surge.phase = 'COOLDOWN';
+        surge.duration = 2.5;
+        surge.timer = 2.5;
+        surge.multiplier = 0.70;
+      } else {
+        surge.phase = 'CALM';
+        surge.duration = 4.5;
+        surge.timer = 4.5;
+        surge.multiplier = 1.0;
+      }
+    }
+    const targetInt = surge.phase === 'OVERDRIVE'
+      ? 1.0
+      : surge.phase === 'CHARGING'
+        ? 0.55
+        : surge.phase === 'COOLDOWN'
+          ? 0.15
+          : 0.3;
+    surge.intensity += (targetInt - surge.intensity) * Math.min(1, dt * 6);
+  }
+
   function createNextDampenerWave() {
     const cfg = sim.level;
     if (!cfg.hasDampeners) return;
 
     const alternating = Boolean(cfg.dampenerAlternatingLanes);
+    const overlapping = Boolean(cfg.dampenerOverlapping);
     const staggered = Boolean(cfg.dampenerStaggered);
-    const count = alternating
-      ? 4
-      : staggered
-        ? (Math.random() < 0.55 ? 4 : 3)
-        : (2 + (Math.random() < 0.45 ? 1 : 0));
+    const count = overlapping
+      ? 5
+      : alternating
+        ? 4
+        : staggered
+          ? (Math.random() < 0.55 ? 4 : 3)
+          : (2 + (Math.random() < 0.45 ? 1 : 0));
     const wave = [];
     let attempts = 0;
 
-    while (wave.length < count && attempts < 80) {
+    while (wave.length < count && attempts < 100) {
       attempts++;
       let rail;
       let group;
@@ -2393,6 +2499,10 @@
         const laneRails = targetParity === 0 ? [0, 2, 4] : [1, 3];
         rail = laneRails[Math.floor(Math.random() * laneRails.length)] % cfg.railCount;
         group = targetParity;
+      } else if (overlapping) {
+        // Spread up to 1 overlapping pair across rails without saturating any single rail
+        rail = wave.length % cfg.railCount;
+        group = wave.length % 2;
       } else {
         rail = Math.floor(Math.random() * cfg.railCount);
         group = staggered ? (wave.length % 2) : 0;
@@ -2583,8 +2693,8 @@
     saveStatsStore();
     updateAnalyticsUI();
     setGameState(STATES.PLAYING);
-    sim.levelBannerTimer = isReducedMotionEffective() ? 0 : (sim.level.foundryTheme ? 2.2 : 1.6);
-    if (sim.level.foundryTheme && !isReducedMotionEffective()) {
+    sim.levelBannerTimer = isReducedMotionEffective() ? 0 : ((sim.level.foundryTheme || sim.level.crucibleTheme) ? 2.2 : 1.6);
+    if ((sim.level.foundryTheme || sim.level.crucibleTheme) && !isReducedMotionEffective()) {
       for (let i = 0; i < 8; i++) {
         spawnSpark(STAGE.left + 80 + i * 115, STAGE.top + (i % 2) * 260, i % 2 === 0 ? '#ffd166' : '#ff7b29');
       }
@@ -2719,13 +2829,17 @@
     sim.defeatAnimTimer = 0;
 
     if (won) {
-      if (dom.completionEyebrow) dom.completionEyebrow.textContent = `LEVEL ${sim.level.code} COMPLETE`;
+      if (dom.completionEyebrow) {
+        dom.completionEyebrow.textContent = sim.level.crucibleTheme ? 'FINAL CRUCIBLE MASTERED' : `LEVEL ${sim.level.code} COMPLETE`;
+      }
       if (dom.completionTitle) dom.completionTitle.textContent = `Level ${lvlNum} Completed`;
       if (dom.completionMessage) {
         dom.completionMessage.textContent =
           lvlNum === 1
             ? 'Heat gradients mastered across the two-node thermopile! The Auxiliary Door is fully powered and unsealed.'
-            : `Thermal equilibrium achieved in ${sim.level.name}. The bronze vault door has unsealed.`;
+            : sim.level.crucibleTheme
+              ? 'Grand Thermopile Crucible conquered! All 340 TH delivered and the Grand Vault Door stands unsealed.'
+              : `Thermal equilibrium achieved in ${sim.level.name}. The bronze vault door has unsealed.`;
       }
       const nextIdx = sim.selectedLevelIndex + 1;
       const hasNext = nextIdx < LEVELS.length;
@@ -2850,7 +2964,8 @@
     }
 
     const rateDisplay = Math.max(0, safeFinite(sim.networkHarvestRate, 0));
-    const hudKey = `${energyPct.toFixed(1)}|${stabilityPct.toFixed(1)}|${emberPct.toFixed(1)}|${rateDisplay.toFixed(1)}|${sim.selectedNodeId}|${anyShort ? shortedLabels.join(',') : ''}|${anyDampened}|${anyVented}|${synergyCount}|${harvestingCount}|${chipKey}`;
+    const surgeKey = sim.level.hasThermalSurges ? sim.thermalSurge.phase : '';
+    const hudKey = `${energyPct.toFixed(1)}|${stabilityPct.toFixed(1)}|${emberPct.toFixed(1)}|${rateDisplay.toFixed(1)}|${sim.selectedNodeId}|${anyShort ? shortedLabels.join(',') : ''}|${anyDampened}|${anyVented}|${surgeKey}|${synergyCount}|${harvestingCount}|${chipKey}`;
     if (hudKey === sim.lastHudKey) return;
     sim.lastHudKey = hudKey;
 
@@ -3301,12 +3416,13 @@
       sim.doorOpenProgress = Math.min(1, sim.doorOpenProgress + dt * 1.45);
       sim.doorCelebrationTimer += dt;
       if (!isReducedMotionEffective()) {
-        const zoomTarget = 1 + 0.028 * getAnimScale();
+        const zoomTarget = 1 + (sim.level.crucibleTheme ? 0.038 : 0.028) * getAnimScale();
         sim.cameraZoom += (zoomTarget - sim.cameraZoom) * Math.min(1, dt * 3.5);
-        if (sim.doorCelebrationTimer < 1.35 && Math.random() < 0.42) {
+        const celebrateDur = sim.level.crucibleTheme ? 2.1 : 1.35;
+        if (sim.doorCelebrationTimer < celebrateDur && Math.random() < (sim.level.crucibleTheme ? 0.65 : 0.42)) {
           spawnSpark(
-            STAGE.doorX + STAGE.doorW * 0.5 + (Math.random() - 0.5) * 44,
-            STAGE.doorY + 60 + Math.random() * (STAGE.doorH - 120),
+            STAGE.doorX + STAGE.doorW * 0.5 + (Math.random() - 0.5) * 48,
+            STAGE.doorY + 54 + Math.random() * (STAGE.doorH - 108),
             Math.random() < 0.5 ? '#ffe484' : '#ffaa3b'
           );
         }
@@ -3358,6 +3474,10 @@
           const phaseNorm = (offsetTime % (period * 2)) / period;
           const tri = phaseNorm <= 1 ? (phaseNorm * 2 - 1) : (3 - phaseNorm * 2);
           h.currentCol = h.baseCol + tri * h.driftAmp;
+        } else if (h.migrationMode === 'counter_harmonic') {
+          const tShift = sim.elapsedPlayTime * h.driftSpeed;
+          const waveMix = Math.sin(tShift + h.phase) * 0.68 + Math.sin(tShift * 2.0 + h.phase * 1.3) * 0.32;
+          h.currentCol = h.baseCol + waveMix * h.driftAmp;
         } else {
           h.currentCol = h.baseCol + Math.sin(sim.elapsedPlayTime * h.driftSpeed + h.phase) * h.driftAmp;
         }
@@ -3395,12 +3515,15 @@
       spawnEmberParticle(false);
     }
 
-    // 1b. Update Thermal Vent Pulses (Level 04+ hazard zones)
+    // 1b. Update Thermal Vent Pulses (Level 04+) & Thermal Surge Cycles (Level 05)
     if (cfg.hasThermalVents) {
       updateThermalVents(dt);
     }
+    if (cfg.hasThermalSurges) {
+      updateThermalSurge(dt);
+    }
 
-    // 2. Update Off-Beat Acoustic Dampeners (Level 2 uniform, Level 3 staggered, Level 4 alternating lanes)
+    // 2. Update Off-Beat Acoustic Dampeners (Level 2 uniform, Level 3 staggered, Level 4 alternating, Level 5 overlapping)
     if (cfg.hasDampeners && cfg.dampenerBpm > 0) {
       const beatDuration = 60 / cfg.dampenerBpm;
       const cycleDuration = beatDuration * 4;
@@ -3413,7 +3536,7 @@
       sim.dampenerCycleNorm = norm;
       sim.dampenerBeatPhase = (sim.dampenerClock % beatDuration) / beatDuration;
 
-      const isDualGroup = Boolean(cfg.dampenerStaggered || cfg.dampenerAlternatingLanes);
+      const isDualGroup = Boolean(cfg.dampenerStaggered || cfg.dampenerAlternatingLanes || cfg.dampenerOverlapping);
       const currentBeat = Math.min(3, Math.floor(norm * 4));
       if (currentBeat !== sim.dampenerLastBeat) {
         sim.dampenerLastBeat = currentBeat;
@@ -3428,15 +3551,20 @@
       const burstPerNode = isReducedMotionEffective() ? 2 : (getVfxLevel() === 0 ? 2 : 6);
 
       if (isDualGroup) {
-        const groupPhases = cfg.dampenerAlternatingLanes
+        const groupPhases = cfg.dampenerOverlapping
           ? [
               norm < 0.38 ? 'TELEGRAPH' : (norm < 0.68 ? 'CLAMPED' : 'RELEASE'),
-              norm < 0.28 ? 'RELEASE' : (norm < 0.66 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
+              norm < 0.14 ? 'RELEASE' : (norm < 0.58 ? 'TELEGRAPH' : (norm < 0.88 ? 'CLAMPED' : 'RELEASE'))
             ]
-          : [
-              norm < 0.38 ? 'TELEGRAPH' : (norm < 0.70 ? 'CLAMPED' : 'RELEASE'),
-              norm < 0.22 ? 'RELEASE' : (norm < 0.62 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
-            ];
+          : cfg.dampenerAlternatingLanes
+            ? [
+                norm < 0.38 ? 'TELEGRAPH' : (norm < 0.68 ? 'CLAMPED' : 'RELEASE'),
+                norm < 0.28 ? 'RELEASE' : (norm < 0.66 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
+              ]
+            : [
+                norm < 0.38 ? 'TELEGRAPH' : (norm < 0.70 ? 'CLAMPED' : 'RELEASE'),
+                norm < 0.22 ? 'RELEASE' : (norm < 0.62 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
+              ];
 
         for (let g = 0; g < 2; g++) {
           const gPhase = groupPhases[g];
@@ -3647,7 +3775,8 @@
         const mult = railObj.synergy ? Math.max(1, safeFinite(cfg.synergyMultiplier, 1.45)) : 1.0;
         const tempFactor = Math.max(0.35, (node.temperature - AMBIENT_TEMP_C) / (MAX_NODE_TEMP_C - AMBIENT_TEMP_C));
         const ventMult = Number.isFinite(node.ventFactor) ? node.ventFactor : 1.0;
-        const desiredRate = Math.max(0, safeFinite(cfg.baseHarvestRate, 4) * gradientBoost * mult * (0.45 + 0.55 * tempFactor) * ventMult);
+        const surgeMult = cfg.hasThermalSurges && Number.isFinite(sim.thermalSurge.multiplier) ? sim.thermalSurge.multiplier : 1.0;
+        const desiredRate = Math.max(0, safeFinite(cfg.baseHarvestRate, 4) * gradientBoost * mult * (0.45 + 0.55 * tempFactor) * ventMult * surgeMult);
 
         const wanted = desiredRate * dt;
         const availHeat = Math.max(0, safeFinite(node.activeHearth.availableHeat, 0));
@@ -3949,19 +4078,52 @@
     targetCtx.save();
     const isGallery = themeKey === 'gallery';
     const isFoundry = themeKey === 'foundry';
+    const isCrucible = themeKey === 'crucible';
 
     // Recessed acoustic vault coffer arches & perspective pilasters in background
     const pilasterXs = [58, 1228];
     for (const px of pilasterXs) {
       const pGrad = targetCtx.createLinearGradient(px - 22, 0, px + 22, 0);
-      pGrad.addColorStop(0, isFoundry ? '#160b09' : (isGallery ? '#180e16' : '#140c0a'));
-      pGrad.addColorStop(0.5, isFoundry ? '#472517' : (isGallery ? '#3a2229' : '#2b1a13'));
-      pGrad.addColorStop(1, isFoundry ? '#120807' : (isGallery ? '#140a12' : '#100908'));
+      pGrad.addColorStop(0, isCrucible ? '#190a0c' : (isFoundry ? '#160b09' : (isGallery ? '#180e16' : '#140c0a')));
+      pGrad.addColorStop(0.5, isCrucible ? '#542c19' : (isFoundry ? '#472517' : (isGallery ? '#3a2229' : '#2b1a13')));
+      pGrad.addColorStop(1, isCrucible ? '#140709' : (isFoundry ? '#120807' : (isGallery ? '#140a12' : '#100908')));
       targetCtx.fillStyle = pGrad;
       targetCtx.fillRect(px - 20, 62, 40, STAGE.hearthY - 68);
-      targetCtx.strokeStyle = isFoundry ? 'rgba(255, 168, 86, 0.32)' : (isGallery ? 'rgba(235, 168, 108, 0.28)' : 'rgba(205, 133, 63, 0.16)');
+      targetCtx.strokeStyle = isCrucible
+        ? 'rgba(255, 209, 102, 0.42)'
+        : isFoundry
+          ? 'rgba(255, 168, 86, 0.32)'
+          : (isGallery ? 'rgba(235, 168, 108, 0.28)' : 'rgba(205, 133, 63, 0.16)');
       targetCtx.lineWidth = 1;
       targetCtx.strokeRect(px - 20, 62, 40, STAGE.hearthY - 68);
+    }
+
+    // Grand Thermopile Crucible: monumental bronze sanctuary arch & central furnace hearth housing
+    if (isCrucible) {
+      const fcX = (STAGE.left + STAGE.right) * 0.5;
+      const fcY = (STAGE.top + STAGE.bottom) * 0.5;
+      targetCtx.strokeStyle = 'rgba(255, 206, 118, 0.22)';
+      targetCtx.lineWidth = 3;
+      targetCtx.beginPath();
+      targetCtx.arc(fcX, fcY, 210, 0, Math.PI * 2);
+      targetCtx.stroke();
+      targetCtx.strokeStyle = 'rgba(255, 148, 54, 0.16)';
+      targetCtx.lineWidth = 2;
+      targetCtx.beginPath();
+      targetCtx.arc(fcX, fcY, 164, 0, Math.PI * 2);
+      targetCtx.stroke();
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        targetCtx.beginPath();
+        targetCtx.moveTo(fcX + Math.cos(a) * 164, fcY + Math.sin(a) * 164);
+        targetCtx.lineTo(fcX + Math.cos(a) * 210, fcY + Math.sin(a) * 210);
+        targetCtx.stroke();
+      }
+      // Crown frieze arch spanning top crucible vault
+      targetCtx.fillStyle = 'rgba(62, 28, 18, 0.45)';
+      targetCtx.fillRect(72, 86, 1126, 16);
+      targetCtx.strokeStyle = 'rgba(255, 209, 102, 0.36)';
+      targetCtx.strokeRect(72, 86, 1126, 16);
     }
 
     // Resonance Storm Foundry: riveted storm-forge trusses, vertical vent flues & glowing crucible grates
@@ -4337,11 +4499,42 @@
   function renderAmphitheaterArchitecture() {
     ensureOrbSprites();
     const railCount = sim.level.railCount;
-    const themeKey = sim.level.foundryTheme ? 'foundry' : (sim.level.galleryTheme ? 'gallery' : 'amphitheater');
+    const themeKey = sim.level.crucibleTheme
+      ? 'crucible'
+      : sim.level.foundryTheme
+        ? 'foundry'
+        : (sim.level.galleryTheme ? 'gallery' : 'amphitheater');
     if (ensureStaticLayer(sim.view.dpr, railCount, themeKey) && renderCache.staticCanvas) {
       ctx.drawImage(renderCache.staticCanvas, 0, 0, WORLD_W, WORLD_H);
     } else {
       drawStaticArchitecture(ctx, railCount, themeKey);
+    }
+
+    // Central Glowing Thermal Furnace behind rails in Grand Thermopile Crucible
+    if (sim.level.crucibleTheme) {
+      const fcX = (STAGE.left + STAGE.right) * 0.5;
+      const fcY = (STAGE.top + STAGE.bottom) * 0.5;
+      const surge = sim.thermalSurge;
+      const energyFrac = sim.level.energyTarget > 0 ? Math.min(1, sim.doorEnergy / sim.level.energyTarget) : 0;
+      const pulseScale = isReducedMotionEffective() ? 1 : (1 + 0.06 * Math.sin(sim.time * 4.5));
+      const furnaceR = (108 + surge.intensity * 42 + energyFrac * 24) * pulseScale;
+
+      if (renderCache.emberGlowSprite) {
+        const prevAlpha = ctx.globalAlpha;
+        ctx.globalAlpha = Math.min(0.68, 0.28 + surge.intensity * 0.36 + energyFrac * 0.18);
+        ctx.drawImage(renderCache.emberGlowSprite, fcX - furnaceR * 1.4, fcY - furnaceR * 1.4, furnaceR * 2.8, furnaceR * 2.8);
+        ctx.globalAlpha = prevAlpha;
+      }
+
+      ctx.strokeStyle = surge.phase === 'OVERDRIVE'
+        ? 'rgba(255, 228, 128, 0.52)'
+        : surge.phase === 'CHARGING'
+          ? 'rgba(255, 168, 68, 0.42)'
+          : 'rgba(218, 148, 76, 0.24)';
+      ctx.lineWidth = surge.phase === 'OVERDRIVE' ? 2.6 : 1.6;
+      ctx.beginPath();
+      ctx.arc(fcX, fcY, furnaceR * 0.85, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
     // Bronze storm dynamic ambient pulse inside Resonance Storm Foundry
@@ -5360,7 +5553,8 @@
     const norm = sim.dampenerCycleNorm;
     const isStaggered = Boolean(sim.level.dampenerStaggered);
     const isAlternating = Boolean(sim.level.dampenerAlternatingLanes);
-    const isDual = isStaggered || isAlternating;
+    const isOverlapping = Boolean(sim.level.dampenerOverlapping);
+    const isDual = isStaggered || isAlternating || isOverlapping;
 
     ctx.save();
     for (const d of sim.dampeners) {
@@ -5370,9 +5564,11 @@
       const grp = d.group === 1 ? 1 : 0;
       const telegraphProgress = !isDual
         ? Math.min(1, norm / 0.48)
-        : isAlternating
-          ? (grp === 0 ? Math.min(1, norm / 0.38) : Math.max(0, Math.min(1, (norm - 0.28) / 0.38)))
-          : (grp === 0 ? Math.min(1, norm / 0.38) : Math.max(0, Math.min(1, (norm - 0.22) / 0.40)));
+        : isOverlapping
+          ? (grp === 0 ? Math.min(1, norm / 0.38) : Math.max(0, Math.min(1, (norm - 0.14) / 0.44)))
+          : isAlternating
+            ? (grp === 0 ? Math.min(1, norm / 0.38) : Math.max(0, Math.min(1, (norm - 0.28) / 0.38)))
+            : (grp === 0 ? Math.min(1, norm / 0.38) : Math.max(0, Math.min(1, (norm - 0.22) / 0.40)));
 
       if (d.state === 'TELEGRAPH') {
         const blink = isReducedMotionEffective() ? 0.45 : (0.35 + 0.35 * Math.sin(sim.time * 18));
@@ -5408,11 +5604,15 @@
         roundRect(ctx, x + 8, y - 28, (d.w - 16) * telegraphProgress, 5, 2);
         ctx.fill();
 
-        if (isAlternating || isStaggered) {
+        if (isDual) {
           ctx.fillStyle = grp === 1 ? '#e2c2ff' : '#ffd199';
           ctx.font = '700 9px Consolas, monospace';
           ctx.textAlign = 'left';
-          const tag = isAlternating ? (grp === 1 ? 'LANE ODD' : 'LANE EVEN') : (grp === 1 ? 'WARN B' : 'WARN A');
+          const tag = isOverlapping
+            ? (grp === 1 ? 'WAVE II' : 'WAVE I')
+            : isAlternating
+              ? (grp === 1 ? 'LANE ODD' : 'LANE EVEN')
+              : (grp === 1 ? 'WARN B' : 'WARN A');
           ctx.fillText(tag, x + 10, y - 10);
         }
 
@@ -5747,6 +5947,7 @@
     const activeClamp = sim.dampeners.some((d) => d.state === 'CLAMPED');
     const isStaggered = Boolean(sim.level.dampenerStaggered);
     const isAlternating = Boolean(sim.level.dampenerAlternatingLanes);
+    const isOverlapping = Boolean(sim.level.dampenerOverlapping);
 
     const boxX = 758;
     const boxY = 104;
@@ -5768,17 +5969,25 @@
     ctx.fillStyle = activeClamp ? '#ff9d87' : '#ffd166';
     const boxLabel = activeClamp
       ? 'DAMPENER: CLAMPED!'
-      : isAlternating
-        ? 'ALT 92 BPM:'
-        : (isStaggered ? 'STAGGER 84 BPM:' : 'OFF-BEAT TIMING:');
+      : isOverlapping
+        ? 'OVERLAP 100 BPM:'
+        : isAlternating
+          ? 'ALT 92 BPM:'
+          : (isStaggered ? 'STAGGER 84 BPM:' : 'OFF-BEAT TIMING:');
     ctx.fillText(boxLabel, boxX + 10, boxY + 17);
 
-    // 4-beat measure track with off-beat / staggered / alternating strike zone highlight
+    // 4-beat measure track with off-beat / staggered / alternating / overlapping strike zone highlight
     const trackX = boxX + 132;
     const trackW = 126;
     const trackY = boxY + 17;
 
-    if (isAlternating) {
+    if (isOverlapping) {
+      // Overlapping Wave I (0.38..0.68) & Wave II (0.58..0.88)
+      ctx.fillStyle = 'rgba(255, 124, 62, 0.32)';
+      ctx.fillRect(trackX + trackW * 0.38, trackY - 6, trackW * 0.30, 6);
+      ctx.fillStyle = 'rgba(196, 124, 255, 0.36)';
+      ctx.fillRect(trackX + trackW * 0.58, trackY, trackW * 0.30, 6);
+    } else if (isAlternating) {
       // Even lane strike (0.38..0.68) & Odd lane strike (0.66..0.94)
       ctx.fillStyle = 'rgba(255, 124, 62, 0.30)';
       ctx.fillRect(trackX + trackW * 0.38, trackY - 6, trackW * 0.30, 6);
@@ -5814,11 +6023,11 @@
     }
 
     // Clamp onset marker(s)
-    const strikeX = trackX + trackW * ((isStaggered || isAlternating) ? 0.38 : 0.48);
+    const strikeX = trackX + trackW * ((isStaggered || isAlternating || isOverlapping) ? 0.38 : 0.48);
     ctx.fillStyle = activeClamp ? '#ff6b57' : '#ff9852';
     ctx.fillRect(strikeX - 1.5, trackY - 7, 3, 14);
-    if (isStaggered || isAlternating) {
-      const strikeBX = trackX + trackW * (isAlternating ? 0.66 : 0.62);
+    if (isStaggered || isAlternating || isOverlapping) {
+      const strikeBX = trackX + trackW * (isOverlapping ? 0.58 : (isAlternating ? 0.66 : 0.62));
       ctx.fillStyle = activeClamp ? '#d7a8ff' : '#b876ff';
       ctx.fillRect(strikeBX - 1.5, trackY - 7, 3, 14);
     }
@@ -5830,47 +6039,89 @@
     ctx.arc(headX, trackY, 5, 0, Math.PI * 2);
     ctx.fill();
 
+    // Crucible Thermal Surge Cycle HUD pill beside beat indicator (Level 05)
+    if (sim.level.hasThermalSurges) {
+      const s = sim.thermalSurge;
+      const sx = 508;
+      const sy = 104;
+      const sw = 236;
+      const sh = 34;
+      const isOverdrive = s.phase === 'OVERDRIVE';
+      const isCharging = s.phase === 'CHARGING';
+      const isDip = s.phase === 'COOLDOWN';
+
+      ctx.fillStyle = 'rgba(18, 12, 16, 0.88)';
+      ctx.strokeStyle = isOverdrive
+        ? 'rgba(255, 224, 102, 0.9)'
+        : isCharging
+          ? 'rgba(255, 162, 68, 0.72)'
+          : isDip
+            ? 'rgba(124, 212, 240, 0.65)'
+            : 'rgba(205, 133, 63, 0.42)';
+      ctx.lineWidth = 1.2;
+      roundRect(ctx, sx, sy, sw, sh, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '700 10px Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isOverdrive ? '#ffe88a' : (isCharging ? '#ffb464' : (isDip ? '#8de2ff' : '#e6cfb4'));
+      const surgeTxt = isOverdrive
+        ? `SURGE OVERDRIVE +50% (${s.timer.toFixed(1)}s)`
+        : isCharging
+          ? `SURGE CHARGING +15% (${s.timer.toFixed(1)}s)`
+          : isDip
+            ? `THERMAL DIP -30% (${s.timer.toFixed(1)}s)`
+            : `CRUCIBLE STEADY (${s.timer.toFixed(1)}s)`;
+      ctx.fillText(surgeTxt, sx + 10, sy + 17);
+    }
+
     ctx.restore();
   }
 
   function renderCinematicOverlay() {
-    // 1. Short, non-blocking Level-Start Transition Ribbon (distinct Storm Ignition banner on Level 04)
+    // 1. Short, non-blocking Level-Start Transition Ribbon (Foundry Storm Ignition & Crucible Finale)
     if (sim.state === STATES.PLAYING && sim.levelBannerTimer > 0) {
-      const totalDur = sim.level.foundryTheme ? 2.2 : 1.6;
+      const totalDur = (sim.level.foundryTheme || sim.level.crucibleTheme) ? 2.2 : 1.6;
       const fadeIn = Math.min(1, (totalDur - sim.levelBannerTimer) / 0.25);
       const fadeOut = Math.min(1, sim.levelBannerTimer / 0.4);
       const alpha = Math.max(0, Math.min(1, Math.min(fadeIn, fadeOut)));
       if (alpha > 0.02) {
         ctx.save();
         ctx.globalAlpha = alpha;
-        const isFoundry = Boolean(sim.level.foundryTheme);
-        const bw = isFoundry ? 600 : 540;
-        const bh = isFoundry ? 52 : 38;
+        const isSpecial = Boolean(sim.level.foundryTheme || sim.level.crucibleTheme);
+        const isCrucible = Boolean(sim.level.crucibleTheme);
+        const bw = isSpecial ? 616 : 540;
+        const bh = isSpecial ? 52 : 38;
         const bx = (WORLD_W - bw) * 0.5;
-        const by = isFoundry ? WORLD_H - 106 : WORLD_H - 94;
-        ctx.fillStyle = isFoundry ? 'rgba(26, 12, 10, 0.94)' : 'rgba(18, 12, 14, 0.9)';
-        ctx.strokeStyle = isFoundry ? 'rgba(255, 168, 72, 0.88)' : 'rgba(255, 209, 102, 0.72)';
-        ctx.lineWidth = isFoundry ? 2 : 1.5;
+        const by = isSpecial ? WORLD_H - 106 : WORLD_H - 94;
+        ctx.fillStyle = isCrucible ? 'rgba(28, 10, 12, 0.95)' : (isSpecial ? 'rgba(26, 12, 10, 0.94)' : 'rgba(18, 12, 14, 0.9)');
+        ctx.strokeStyle = isCrucible ? 'rgba(255, 224, 118, 0.92)' : (isSpecial ? 'rgba(255, 168, 72, 0.88)' : 'rgba(255, 209, 102, 0.72)');
+        ctx.lineWidth = isSpecial ? 2 : 1.5;
         roundRect(ctx, bx, by, bw, bh, 10);
         ctx.fill();
         ctx.stroke();
 
-        if (isFoundry) {
+        if (isSpecial) {
           const sweepProg = Math.min(1, (totalDur - sim.levelBannerTimer) / totalDur);
-          ctx.fillStyle = 'rgba(255, 152, 54, 0.65)';
+          ctx.fillStyle = isCrucible ? 'rgba(255, 218, 96, 0.78)' : 'rgba(255, 152, 54, 0.65)';
           ctx.fillRect(bx + 12, by + bh - 5, (bw - 24) * sweepProg, 2.5);
         }
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = isFoundry ? '#ffe28c' : '#ffd166';
+        ctx.fillStyle = isSpecial ? '#ffe28c' : '#ffd166';
         ctx.font = '700 12px Consolas, monospace';
         ctx.fillText(
           `CHAMBER ${sim.level.code} · ${sim.level.name.toUpperCase()} — GOAL ${sim.level.energyTarget} TH`,
           WORLD_W * 0.5,
-          isFoundry ? by + 18 : by + bh * 0.5
+          isSpecial ? by + 18 : by + bh * 0.5
         );
-        if (isFoundry) {
+        if (isCrucible) {
+          ctx.fillStyle = '#ffe8a4';
+          ctx.font = '700 10px Consolas, monospace';
+          ctx.fillText('FINAL CRUCIBLE · 100 BPM OVERLAPPING WAVES · THERMAL SURGES', WORLD_W * 0.5, by + 35);
+        } else if (sim.level.foundryTheme) {
           ctx.fillStyle = '#ffb470';
           ctx.font = '700 10px Consolas, monospace';
           ctx.fillText('STORM IGNITION · 92 BPM ALTERNATING LANES · THERMAL VENTS ACTIVE', WORLD_W * 0.5, by + 35);

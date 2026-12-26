@@ -99,8 +99,124 @@
     <!-- Floating Achievement Unlock Notifications -->
     <div id="achievement-toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 
-    <!-- Main Menu Overlay -->
-    <main id="main-menu" class="overlay-screen" aria-label="Main Menu">
+    <!-- Gaming Home Page Overlay (Initial Screen) -->
+    <section id="home-screen" class="overlay-screen home-screen" aria-label="Gaming Home Page" aria-hidden="false">
+      <div class="home-panel">
+        <div class="title-section home-branding">
+          <div class="title-crest" aria-hidden="true">
+            <span class="crest-bar"></span>
+            <span class="crest-node pos">+</span>
+            <span class="crest-line"></span>
+            <span class="crest-node neg">&minus;</span>
+            <span class="crest-bar"></span>
+          </div>
+          <p class="subtitle-tag">ACOUSTIC-THERMAL AMPLIFICATION LAB</p>
+          <h1 class="game-title">MARIMBA THERMOPILE</h1>
+        </div>
+
+        <section class="home-profile-card" aria-label="Player Gaming Profile">
+          <div class="home-profile-identity">
+            <div class="home-avatar" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none">
+                <circle cx="24" cy="24" r="21" stroke="#d48e4a" stroke-width="1.8" fill="rgba(26,18,19,0.9)" />
+                <circle cx="24" cy="24" r="16" stroke="rgba(255,209,102,0.35)" stroke-width="1" stroke-dasharray="3 3" />
+                <line x1="11" y1="24" x2="37" y2="24" stroke="#b9a998" stroke-width="2.2" stroke-linecap="round" />
+                <circle cx="17" cy="24" r="4.5" fill="#ff7b29" stroke="#ffe484" stroke-width="1.2" />
+                <circle cx="31" cy="24" r="4.5" fill="#46c2d9" stroke="#b8f4ff" stroke-width="1.2" />
+                <path d="M17 34c2.4-2.8 4.8-3.8 7-3.8s4.6 1 7 3.8" stroke="#ffd166" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            </div>
+            <div class="home-profile-meta">
+              <span class="home-profile-eyebrow">OPERATOR PROFILE</span>
+              <div class="home-name-row">
+                <span id="home-player-name" class="home-player-name">Acoustic Operator</span>
+                <input id="home-player-name-input" class="home-name-input hidden" type="text" maxlength="20" aria-label="Edit player display name" />
+                <button id="btn-edit-player-name" class="home-edit-name-btn" type="button" title="Edit Display Name" aria-label="Edit player display name">
+                  <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M11.6 2.4a1.6 1.6 0 0 1 2.2 2.2L6.1 12.3l-3.1.8.8-3.1 7.8-7.6Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+              <span id="home-player-rank" class="home-rank-pill">Initiate</span>
+            </div>
+          </div>
+
+          <div class="home-profile-stats" aria-label="Player Profile Summary">
+            <div class="home-stat-cell">
+              <span class="home-stat-label">GAMES</span>
+              <span id="home-stat-games" class="home-stat-value">0</span>
+            </div>
+            <div class="home-stat-cell">
+              <span class="home-stat-label">VICTORIES</span>
+              <span id="home-stat-wins" class="home-stat-value">0</span>
+            </div>
+            <div class="home-stat-cell">
+              <span class="home-stat-label">AWARDS</span>
+              <span id="home-stat-awards" class="home-stat-value">0 / 12</span>
+            </div>
+            <div class="home-stat-cell">
+              <span class="home-stat-label">CHAMBERS</span>
+              <span id="home-stat-chambers" class="home-stat-value">0 / 5</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="home-showcase" aria-label="Game Presentation">
+          <div class="home-showcase-visual" aria-hidden="true">
+            <svg viewBox="0 0 360 112" fill="none">
+              <defs>
+                <linearGradient id="homeRailGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#5d4f43" />
+                  <stop offset="50%" stop-color="#e8dcc8" />
+                  <stop offset="100%" stop-color="#6c5947" />
+                </linearGradient>
+                <radialGradient id="homeEmberGlow" cx="50%" cy="100%" r="70%">
+                  <stop offset="0%" stop-color="rgba(255,120,40,0.65)" />
+                  <stop offset="60%" stop-color="rgba(255,90,25,0.2)" />
+                  <stop offset="100%" stop-color="rgba(0,0,0,0)" />
+                </radialGradient>
+              </defs>
+              <rect x="2" y="2" width="356" height="108" rx="10" fill="rgba(13,9,13,0.88)" stroke="rgba(205,133,63,0.34)" />
+              <ellipse cx="135" cy="96" rx="95" ry="38" fill="url(#homeEmberGlow)" />
+              <rect x="28" y="34" width="242" height="5" rx="2.5" fill="url(#homeRailGrad)" />
+              <rect x="28" y="64" width="242" height="5" rx="2.5" fill="url(#homeRailGrad)" />
+              <rect x="284" y="22" width="52" height="68" rx="6" fill="#2d1c13" stroke="#ffd166" stroke-width="1.6" />
+              <rect x="304" y="32" width="12" height="48" rx="2" fill="rgba(255,222,124,0.72)" />
+              <circle cx="94" cy="36.5" r="10.5" fill="#221819" stroke="#ff7b29" stroke-width="2" />
+              <text x="94" y="40.5" text-anchor="middle" fill="#ffd166" font-size="12" font-weight="bold">+</text>
+              <circle cx="212" cy="36.5" r="10.5" fill="#132228" stroke="#5fd4e8" stroke-width="2" />
+              <text x="212" y="40.5" text-anchor="middle" fill="#ccf7ff" font-size="12" font-weight="bold">&minus;</text>
+              <circle cx="152" cy="66.5" r="10.5" fill="#221819" stroke="#ff7b29" stroke-width="2" />
+              <text x="152" y="70.5" text-anchor="middle" fill="#ffd166" font-size="12" font-weight="bold">+</text>
+              <ellipse cx="94" cy="97" rx="34" ry="5" fill="#ff7324" opacity="0.85" />
+              <ellipse cx="152" cy="97" rx="28" ry="4.5" fill="#ff9638" opacity="0.72" />
+            </svg>
+          </div>
+          <p class="home-showcase-text">
+            Command bronze percussion thermopiles across five amphitheater chambers—harvest cooling ember gradients to unseal auxiliary vault doors while keeping identical charges off the same rail.
+          </p>
+        </section>
+
+        <div class="home-cta-row">
+          <button id="btn-home-play" class="primary-btn home-play-btn" type="button">
+            <span class="btn-glow"></span>
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><polygon points="4,2.8 13.2,8 4,13.2" fill="currentColor"/></svg>
+            <span>PLAY NOW</span>
+          </button>
+        </div>
+
+        <div class="home-progress-summary" aria-label="Overall Gaming Progress">
+          <div class="home-progress-head">
+            <span class="home-progress-title">OVERALL PROGRESS</span>
+            <span id="home-progress-pct" class="home-progress-meta">0% Mastery &middot; Best Score 0</span>
+          </div>
+          <div class="meter-track home-progress-track">
+            <div id="home-progress-fill" class="meter-fill energy-fill" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Menu Overlay (Existing Five-Level Selection Screen) -->
+    <main id="main-menu" class="overlay-screen hidden" aria-label="Main Menu" aria-hidden="true">
       <div class="menu-panel">
         <section id="title-section" class="title-section">
           <div class="title-crest" aria-hidden="true">
@@ -151,6 +267,9 @@
           </button>
           <button id="btn-replay-intro" class="ghost-btn small-btn" type="button" title="Replay Opening Sequence">
             INTRO
+          </button>
+          <button id="btn-back-home" class="ghost-btn small-btn" type="button" title="Return to Gaming Home Page">
+            &larr; HOME
           </button>
         </div>
       </div>

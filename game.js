@@ -252,6 +252,19 @@
     emberFill: document.getElementById('hud-ember-fill'),
     emberValue: document.getElementById('hud-ember-value'),
     alertBanner: document.getElementById('hud-alert-banner'),
+    homeScreen: document.getElementById('home-screen'),
+    btnHomePlay: document.getElementById('btn-home-play'),
+    btnBackHome: document.getElementById('btn-back-home'),
+    homePlayerName: document.getElementById('home-player-name'),
+    homePlayerNameInput: document.getElementById('home-player-name-input'),
+    btnEditPlayerName: document.getElementById('btn-edit-player-name'),
+    homePlayerRank: document.getElementById('home-player-rank'),
+    homeStatGames: document.getElementById('home-stat-games'),
+    homeStatWins: document.getElementById('home-stat-wins'),
+    homeStatAwards: document.getElementById('home-stat-awards'),
+    homeStatChambers: document.getElementById('home-stat-chambers'),
+    homeProgressPct: document.getElementById('home-progress-pct'),
+    homeProgressFill: document.getElementById('home-progress-fill'),
     mainMenu: document.getElementById('main-menu'),
     instructionsPanel: document.getElementById('instructions-panel'),
     pauseOverlay: document.getElementById('pause-overlay'),
@@ -1819,6 +1832,7 @@
     if (dom.achCountValue) dom.achCountValue.textContent = `${unlockedCount} / ${totalCount}`;
     if (dom.achScoreValue) dom.achScoreValue.textContent = `${totalScore} PTS`;
     if (dom.achRankValue) dom.achRankValue.textContent = getMasteryRank(totalScore);
+    updateHomeProfileUI();
 
     const tierStats = {
       bronze: [0, 0],
@@ -1982,6 +1996,119 @@
     if (lastFocusBeforeModal) {
       safeFocus(lastFocusBeforeModal);
       lastFocusBeforeModal = null;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Gaming Home Page Profile & Screen View (Persistent Display Name)
+  // --------------------------------------------------------------------------
+  const PROFILE_STORAGE_KEY = 'marimba_thermopile_profile_v1';
+  const DEFAULT_PLAYER_NAME = 'Acoustic Operator';
+  const profileStore = {
+    displayName: DEFAULT_PLAYER_NAME
+  };
+  let menuScreen = 'home';
+
+  function sanitizePlayerName(raw) {
+    if (typeof raw !== 'string') return DEFAULT_PLAYER_NAME;
+    const cleaned = raw.replace(/[\u0000-\u001F\u007F<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20);
+    return cleaned.length > 0 ? cleaned : DEFAULT_PLAYER_NAME;
+  }
+
+  function loadProfileStore() {
+    profileStore.displayName = DEFAULT_PLAYER_NAME;
+    const store = getSafeStorage();
+    if (!store || typeof store.getItem !== 'function') return;
+    try {
+      const raw = store.getItem(PROFILE_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        profileStore.displayName = sanitizePlayerName(parsed.displayName);
+      }
+    } catch (_) {}
+  }
+
+  function saveProfileStore() {
+    const store = getSafeStorage();
+    if (!store || typeof store.setItem !== 'function') return;
+    try {
+      store.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profileStore));
+    } catch (_) {}
+  }
+
+  function updateHomeProfileUI() {
+    const totalAwards = ACHIEVEMENT_DEFS.length;
+    const unlockedCount = Object.keys(achStore.unlocked).length;
+    const rankLabel = getMasteryRank(computeAchievementScore());
+    const gamesCount = Math.round(safeFinite(statsStore.gamesPlayed, 0));
+    const winsCount = Math.round(safeFinite(statsStore.completedRuns, 0));
+    let chambersCleared = 0;
+    for (let i = 0; i < LEVELS.length; i++) {
+      const entry = statsStore.levels[String(i + 1)];
+      if (entry && entry.wins > 0) chambersCleared++;
+    }
+    const chamberShare = LEVELS.length > 0 ? chambersCleared / LEVELS.length : 0;
+    const awardShare = totalAwards > 0 ? unlockedCount / totalAwards : 0;
+    const overallPct = Math.max(0, Math.min(100, Math.round((chamberShare * 0.7 + awardShare * 0.3) * 100)));
+
+    if (dom.homePlayerName) dom.homePlayerName.textContent = profileStore.displayName;
+    if (dom.homePlayerRank) dom.homePlayerRank.textContent = rankLabel;
+    if (dom.homeStatGames) dom.homeStatGames.textContent = String(gamesCount);
+    if (dom.homeStatWins) dom.homeStatWins.textContent = String(winsCount);
+    if (dom.homeStatAwards) dom.homeStatAwards.textContent = `${unlockedCount} / ${totalAwards}`;
+    if (dom.homeStatChambers) dom.homeStatChambers.textContent = `${chambersCleared} / ${LEVELS.length}`;
+    if (dom.homeProgressPct) {
+      dom.homeProgressPct.textContent = `${overallPct}% Mastery · Best Score ${Math.round(safeFinite(statsStore.bestScore, 0))}`;
+    }
+    if (dom.homeProgressFill && dom.homeProgressFill.style) {
+      dom.homeProgressFill.style.width = `${overallPct}%`;
+    }
+  }
+
+  function setPlayerNameEditing(editing, commit = false) {
+    if (commit && dom.homePlayerNameInput) {
+      profileStore.displayName = sanitizePlayerName(dom.homePlayerNameInput.value);
+      saveProfileStore();
+      updateHomeProfileUI();
+      announce(`Operator display name set to ${profileStore.displayName}`);
+    }
+    if (dom.homePlayerName) dom.homePlayerName.classList.toggle('hidden', editing);
+    if (dom.btnEditPlayerName) dom.btnEditPlayerName.classList.toggle('hidden', editing);
+    if (dom.homePlayerNameInput) {
+      dom.homePlayerNameInput.classList.toggle('hidden', !editing);
+      if (editing) {
+        dom.homePlayerNameInput.value = profileStore.displayName;
+        safeFocus(dom.homePlayerNameInput);
+        if (typeof dom.homePlayerNameInput.select === 'function') dom.homePlayerNameInput.select();
+      }
+    }
+  }
+
+  function setMenuScreen(targetScreen, useCurtain = false) {
+    const nextScreen = targetScreen === 'select' ? 'select' : 'home';
+    menuScreen = nextScreen;
+    if (nextScreen !== 'home') {
+      setPlayerNameEditing(false, false);
+    } else {
+      updateHomeProfileUI();
+    }
+    if (sim.state === STATES.MENU) {
+      if (useCurtain) triggerStateCurtain();
+      if (dom.homeScreen) {
+        const hideHome = nextScreen !== 'home';
+        dom.homeScreen.classList.toggle('hidden', hideHome);
+        setAriaAttr(dom.homeScreen, 'aria-hidden', hideHome);
+      }
+      if (dom.mainMenu) {
+        const hideSelect = nextScreen !== 'select';
+        dom.mainMenu.classList.toggle('hidden', hideSelect);
+        setAriaAttr(dom.mainMenu, 'aria-hidden', hideSelect);
+      }
+      if (dom.container && dom.container.classList) {
+        dom.container.classList.toggle('view-home', nextScreen === 'home');
+        dom.container.classList.toggle('view-select', nextScreen === 'select');
+      }
     }
   }
 
@@ -2278,6 +2405,7 @@
         dom.anaHistoryList.replaceChildren(...rows);
       }
     }
+    updateHomeProfileUI();
   }
 
   function openAnalyticsModal() {
@@ -2833,13 +2961,23 @@
     }
 
     if (dom.container && dom.container.classList) {
-      dom.container.classList.remove('state-menu', 'state-playing', 'state-paused', 'state-win', 'state-lose');
+      dom.container.classList.remove('state-menu', 'state-playing', 'state-paused', 'state-win', 'state-lose', 'view-home', 'view-select');
       dom.container.classList.add(`state-${nextState.toLowerCase()}`);
       syncContainerAccessibilityClasses();
     }
-    if (dom.mainMenu) {
-      dom.mainMenu.classList.toggle('hidden', nextState !== STATES.MENU);
-      setAriaAttr(dom.mainMenu, 'aria-hidden', nextState !== STATES.MENU);
+    if (nextState === STATES.MENU) {
+      const targetScreen = prevState !== STATES.MENU ? 'select' : menuScreen;
+      setMenuScreen(targetScreen, false);
+    } else {
+      setPlayerNameEditing(false, false);
+      if (dom.homeScreen) {
+        dom.homeScreen.classList.add('hidden');
+        setAriaAttr(dom.homeScreen, 'aria-hidden', true);
+      }
+      if (dom.mainMenu) {
+        dom.mainMenu.classList.add('hidden');
+        setAriaAttr(dom.mainMenu, 'aria-hidden', true);
+      }
     }
     if (dom.hud) {
       dom.hud.classList.toggle('hidden', nextState === STATES.MENU);
@@ -6919,6 +7057,55 @@
       }
     });
 
+    onClick(dom.btnHomePlay, () => {
+      if (sim.state !== STATES.MENU) return;
+      audio.unlock();
+      audio.playUiClick();
+      setMenuScreen('select', true);
+      safeFocus(dom.btnPlay);
+      announce('Amphitheater chamber selection opened');
+    });
+    onClick(dom.btnBackHome, () => {
+      if (sim.state !== STATES.MENU) return;
+      audio.unlock();
+      audio.playUiClick();
+      setMenuScreen('home', true);
+      safeFocus(dom.btnHomePlay);
+      announce('Returned to gaming home page');
+    });
+    onClick(dom.btnEditPlayerName, () => {
+      if (sim.state !== STATES.MENU || menuScreen !== 'home') return;
+      audio.unlock();
+      audio.playUiClick();
+      setPlayerNameEditing(true, false);
+    });
+    onClick(dom.homePlayerName, () => {
+      if (sim.state !== STATES.MENU || menuScreen !== 'home') return;
+      audio.unlock();
+      audio.playUiClick();
+      setPlayerNameEditing(true, false);
+    });
+    if (dom.homePlayerNameInput) {
+      addTrackedListener(dom.homePlayerNameInput, 'keydown', (e) => {
+        if (e.key === 'Enter') {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          audio.playUiClick();
+          setPlayerNameEditing(false, true);
+          safeFocus(dom.btnEditPlayerName);
+        } else if (e.key === 'Escape') {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          setPlayerNameEditing(false, false);
+          safeFocus(dom.btnEditPlayerName);
+        }
+      });
+      addTrackedListener(dom.homePlayerNameInput, 'blur', () => {
+        if (dom.homePlayerNameInput && dom.homePlayerNameInput.classList &&
+            !dom.homePlayerNameInput.classList.contains('hidden')) {
+          setPlayerNameEditing(false, true);
+        }
+      });
+    }
+
     onClick(dom.btnPlay, () => {
       if (sim.state !== STATES.MENU) return;
       audio.unlock();
@@ -7232,13 +7419,16 @@
     buildAnalyticsLevelRows();
     loadSettingsStore();
     applySettings(false);
+    loadProfileStore();
     loadAchievementStore();
     loadStatsStore();
     updateAchievementUI();
     updateAnalyticsUI();
+    updateHomeProfileUI();
     resizeCanvas();
     initAmbientBackdrop();
     selectMenuLevel(0, true);
+    menuScreen = 'home';
     setGameState(STATES.MENU);
     bindEvents();
     startIntroSequence();

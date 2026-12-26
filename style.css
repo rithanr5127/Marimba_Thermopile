@@ -2564,3 +2564,281 @@ a:focus-visible {
     width: 100%;
   }
 }
+
+/* ==========================================================================
+   Gaming Home Page (Initial Landing Screen)
+   ========================================================================== */
+.home-screen {
+  z-index: 32;
+}
+
+.home-panel {
+  position: relative;
+  width: min(820px, 100%);
+  margin: auto;
+  overflow-x: hidden;
+  padding: clamp(22px, 3.2vw, 36px) clamp(20px, 3.6vw, 40px);
+  background: radial-gradient(circle at 50% 0%, rgba(218, 114, 42, 0.14) 0%, transparent 56%),
+    linear-gradient(165deg, rgba(31, 21, 21, 0.96) 0%, rgba(12, 8, 12, 0.98) 100%);
+  border: 1.5px solid rgba(218, 150, 82, 0.5);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-heavy), 0 0 54px rgba(255, 130, 38, 0.14), inset 0 1px 0 rgba(255, 224, 168, 0.24), inset 0 -1px 0 rgba(0, 0, 0, 0.58);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(14px, 2.2vw, 22px);
+  animation: panelReveal 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.home-branding {
+  gap: 8px;
+}
+
+.home-profile-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  background: linear-gradient(160deg, rgba(38, 25, 24, 0.88) 0%, rgba(18, 12, 15, 0.92) 100%);
+  border: 1px solid rgba(205, 133, 63, 0.38);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 1px 0 rgba(255, 222, 165, 0.12);
+}
+
+.home-profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.home-avatar {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 12px rgba(255, 142, 48, 0.24));
+}
+
+.home-avatar svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.home-profile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.home-profile-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.16em;
+  color: var(--bronze-light);
+}
+
+.home-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.home-player-name {
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 700;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-name-input {
+  font-family: var(--font-ui);
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--gold-bright);
+  background: rgba(12, 8, 10, 0.92);
+  border: 1px solid var(--gold-thermal);
+  border-radius: 6px;
+  padding: 3px 8px;
+  width: 170px;
+  max-width: 100%;
+  outline: none;
+}
+
+.home-edit-name-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid rgba(205, 133, 63, 0.34);
+  background: rgba(28, 19, 19, 0.8);
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.home-edit-name-btn:hover {
+  border-color: var(--gold-thermal);
+  color: var(--gold-bright);
+  background: rgba(54, 34, 24, 0.9);
+}
+
+.home-rank-pill {
+  display: inline-flex;
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  color: var(--gold-thermal);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 184, 72, 0.12);
+  border: 1px solid rgba(255, 209, 102, 0.35);
+}
+
+.home-profile-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(66px, auto));
+  gap: 10px;
+}
+
+.home-stat-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(12, 9, 12, 0.7);
+  border: 1px solid rgba(205, 133, 63, 0.22);
+}
+
+.home-stat-label {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.12em;
+  color: var(--text-dim);
+}
+
+.home-stat-value {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.home-showcase {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 10, 14, 0.62);
+  border: 1px solid rgba(205, 133, 63, 0.26);
+}
+
+.home-showcase-visual {
+  width: min(360px, 100%);
+}
+
+.home-showcase-visual svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.home-showcase-text {
+  max-width: 580px;
+  text-align: center;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.home-cta-row {
+  display: flex;
+  justify-content: center;
+}
+
+.home-play-btn {
+  min-width: 240px;
+  padding: 14px 36px;
+  font-size: 1.04rem;
+  letter-spacing: 0.12em;
+}
+
+.home-progress-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(14, 10, 13, 0.65);
+  border: 1px solid rgba(205, 133, 63, 0.2);
+}
+
+.home-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.home-progress-title {
+  color: var(--text-muted);
+  letter-spacing: 0.12em;
+}
+
+.home-progress-meta {
+  color: var(--gold-thermal);
+}
+
+.home-progress-track {
+  height: 8px;
+}
+
+@media (max-width: 720px) {
+  .home-profile-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .home-profile-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .home-panel {
+    padding: 18px 14px;
+    gap: 14px;
+  }
+
+  .home-play-btn {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .home-progress-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+#game-container.high-contrast .home-profile-card,
+#game-container.high-contrast .home-showcase,
+#game-container.high-contrast .home-progress-summary {
+  border-color: rgba(255, 224, 148, 0.75);
+}

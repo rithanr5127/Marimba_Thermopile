@@ -722,8 +722,8 @@ kbd {
 
 .level-cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .level-card {
@@ -799,6 +799,12 @@ kbd {
   background: rgba(164, 92, 232, 0.22);
   border-color: rgba(212, 148, 255, 0.58);
   color: #ead0ff;
+}
+
+.difficulty-tag.foundry {
+  background: rgba(255, 132, 34, 0.24);
+  border-color: rgba(255, 186, 72, 0.65);
+  color: #ffe299;
 }
 
 .level-card h3 {
@@ -1668,6 +1674,7 @@ kbd {
 .ana-bar-fill.gold { background: linear-gradient(90deg, #b85e18 0%, #ffd166 100%); }
 .ana-bar-fill.ember { background: linear-gradient(90deg, #9e2d10 0%, #ff7b29 100%); }
 .ana-bar-fill.cyan { background: linear-gradient(90deg, #277d91 0%, #7ce5f7 100%); }
+.ana-bar-fill.bronze-storm { background: linear-gradient(90deg, #8c4814 0%, #ff9842 100%); }
 
 .ana-mini-bars-wrap {
   display: flex;

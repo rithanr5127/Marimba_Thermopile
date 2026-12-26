@@ -134,6 +134,40 @@
         { col: 5.9, width: 1.20, maxHeat: 70, driftAmp: 1.10, driftSpeed: 0.42, phase: 2.6, migrationMode: 'interval_reverse', reversePeriod: 4.5 },
         { col: 7.7, width: 1.18, maxHeat: 70, driftAmp: 0.85, driftSpeed: 0.22, phase: 3.14, migrationMode: 'slow_glide' }
       ]
+    },
+    {
+      id: 3,
+      code: '04',
+      name: 'Resonance Storm Foundry',
+      objective: 'Power Auxiliary Door (280 TH) across thermal vents & alternating dampener lanes',
+      railCount: 5,
+      colCount: 9,
+      energyTarget: 280,
+      ambientCoolRate: 0.20,
+      stabilityDecayPerShort: 21,
+      stabilityRecovery: 2.8,
+      baseHarvestRate: 4.5,
+      synergyMultiplier: 1.85,
+      hasDampeners: true,
+      dampenerBpm: 92,
+      dampenerAlternatingLanes: true,
+      hasThermalVents: true,
+      foundryTheme: true,
+      initialNodes: [
+        { polarity: 1, rail: 0, col: 1 },
+        { polarity: -1, rail: 0, col: 7 },
+        { polarity: 1, rail: 1, col: 3 },
+        { polarity: -1, rail: 2, col: 5 },
+        { polarity: 1, rail: 3, col: 2 },
+        { polarity: -1, rail: 4, col: 6 }
+      ],
+      hearths: [
+        { col: 1.4, width: 1.20, maxHeat: 80, driftAmp: 0.90, driftSpeed: 0.26, phase: 0.0, migrationMode: 'slow_glide' },
+        { col: 3.2, width: 1.22, maxHeat: 80, driftAmp: 1.15, driftSpeed: 0.44, phase: 0.6, migrationMode: 'interval_reverse', reversePeriod: 4.0 },
+        { col: 4.6, width: 1.28, maxHeat: 80, driftAmp: 1.30, driftSpeed: 0.34, phase: 1.4, migrationMode: 'slow_glide' },
+        { col: 6.0, width: 1.22, maxHeat: 80, driftAmp: 1.15, driftSpeed: 0.44, phase: 2.3, migrationMode: 'interval_reverse', reversePeriod: 4.0 },
+        { col: 7.6, width: 1.20, maxHeat: 80, driftAmp: 0.90, driftSpeed: 0.26, phase: 3.0, migrationMode: 'slow_glide' }
+      ]
     }
   ];
 
@@ -252,6 +286,8 @@
     anaL2Bar: document.getElementById('ana-l2-bar'),
     anaL3Meta: document.getElementById('ana-l3-meta'),
     anaL3Bar: document.getElementById('ana-l3-bar'),
+    anaL4Meta: document.getElementById('ana-l4-meta'),
+    anaL4Bar: document.getElementById('ana-l4-bar'),
     anaEffSynergyVal: document.getElementById('ana-eff-synergy-val'),
     anaEffSynergyBar: document.getElementById('ana-eff-synergy-bar'),
     anaEffUptimeVal: document.getElementById('ana-eff-uptime-val'),
@@ -325,6 +361,7 @@
       this.lastHarvestChime = -10;
       this.lastTickTime = -10;
       this.lastClampTime = -10;
+      this.lastVentTime = -10;
       this.activeVoiceEnds = [];
       this.maxVoices = 16;
     }
@@ -703,6 +740,23 @@
       }
     }
 
+    playVentPulse() {
+      const clockNow = this.getClock();
+      if (clockNow - this.lastVentTime < 0.45) return;
+      if (this.triggerTone({
+        type: 'sawtooth',
+        freq: 190,
+        endFreq: 105,
+        rampMode: 'linear',
+        peakGain: 0.042,
+        attack: 0.03,
+        duration: 0.22,
+        stopPad: 0.02
+      })) {
+        this.lastVentTime = clockNow;
+      }
+    }
+
     playVictoryChord() {
       [0, 1, 2, 4].forEach((idx, i) => {
         this.triggerTone({
@@ -802,6 +856,8 @@
     dampenerLastBeat: -1,
     dampenerPhaseState: 'TELEGRAPH',
     dampenerGroupState: ['TELEGRAPH', 'RELEASE'],
+    thermalVents: [],
+    ventCycleIndex: 0,
     lastHudKey: '',
 
     // Cinematic & Camera State
@@ -1717,7 +1773,8 @@
       levels: {
         1: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
         2: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
-        3: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 }
+        3: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 },
+        4: { attempts: 0, wins: 0, fails: 0, bestTimeSec: null, bestStability: 0, bestScore: 0 }
       },
       history: []
     };
@@ -1754,7 +1811,7 @@
         statsStore.bestGrade = parsed.bestGrade;
       }
       if (parsed.levels && typeof parsed.levels === 'object') {
-        for (const lvlKey of ['1', '2', '3']) {
+        for (const lvlKey of ['1', '2', '3', '4']) {
           const src = parsed.levels[lvlKey];
           if (!src || typeof src !== 'object') continue;
           const dst = statsStore.levels[lvlKey];
@@ -1774,10 +1831,10 @@
           const item = parsed.history[i];
           if (!item || typeof item !== 'object') continue;
           const rawLvl = Number(item.level);
-          const lvl = rawLvl === 3 ? 3 : (rawLvl === 2 ? 2 : 1);
+          const lvl = rawLvl === 4 ? 4 : (rawLvl === 3 ? 3 : (rawLvl === 2 ? 2 : 1));
           const won = Boolean(item.won);
           const energy = Math.max(0, safeFinite(Number(item.energy), 0));
-          const target = Math.max(1, safeFinite(Number(item.target), lvl === 3 ? 230 : (lvl === 2 ? 180 : 100)));
+          const target = Math.max(1, safeFinite(Number(item.target), lvl === 4 ? 280 : (lvl === 3 ? 230 : (lvl === 2 ? 180 : 100))));
           const stability = Math.max(0, Math.min(100, safeFinite(Number(item.stability), 0)));
           const timeSec = Math.max(0, safeFinite(Number(item.timeSec), 0));
           const score = Math.max(0, Math.round(safeFinite(Number(item.score), 0)));
@@ -1852,9 +1909,11 @@
     const l1 = statsStore.levels['1'];
     const l2 = statsStore.levels['2'];
     const l3 = statsStore.levels['3'];
+    const l4 = statsStore.levels['4'];
     const l1Pct = l1.attempts > 0 ? Math.min(100, Math.round((l1.wins / l1.attempts) * 100)) : 0;
     const l2Pct = l2.attempts > 0 ? Math.min(100, Math.round((l2.wins / l2.attempts) * 100)) : 0;
     const l3Pct = l3 && l3.attempts > 0 ? Math.min(100, Math.round((l3.wins / l3.attempts) * 100)) : 0;
+    const l4Pct = l4 && l4.attempts > 0 ? Math.min(100, Math.round((l4.wins / l4.attempts) * 100)) : 0;
     if (dom.anaL1Meta) {
       const bestT1 = l1.bestTimeSec !== null ? formatDurationMMSS(l1.bestTimeSec) : '--';
       dom.anaL1Meta.textContent = `${l1.wins}W / ${l1.attempts}A · Best ${bestT1}`;
@@ -1870,6 +1929,11 @@
       dom.anaL3Meta.textContent = `${l3.wins}W / ${l3.attempts}A · Best ${bestT3}`;
     }
     if (dom.anaL3Bar) dom.anaL3Bar.style.width = `${l3Pct}%`;
+    if (dom.anaL4Meta && l4) {
+      const bestT4 = l4.bestTimeSec !== null ? formatDurationMMSS(l4.bestTimeSec) : '--';
+      dom.anaL4Meta.textContent = `${l4.wins}W / ${l4.attempts}A · Best ${bestT4}`;
+    }
+    if (dom.anaL4Bar) dom.anaL4Bar.style.width = `${l4Pct}%`;
 
     if (dom.anaEffSynergyVal) dom.anaEffSynergyVal.textContent = `${synergyEff}%`;
     if (dom.anaEffSynergyBar) dom.anaEffSynergyBar.style.width = `${synergyEff}%`;
@@ -2035,6 +2099,8 @@
     sim.dampenerPhaseState = 'TELEGRAPH';
     sim.dampenerGroupState[0] = 'TELEGRAPH';
     sim.dampenerGroupState[1] = 'RELEASE';
+    sim.thermalVents = [];
+    sim.ventCycleIndex = 0;
     sim.lastHudKey = '';
     sim.levelBannerTimer = 0;
     sim.cameraShake = 0;
@@ -2122,6 +2188,8 @@
         activeHearth: null,
         shorted: false,
         dampened: false,
+        vented: false,
+        ventFactor: 1.0,
         pulsePhase: idx * 1.1,
         selectPulse: 0,
         clampFlash: 0,
@@ -2129,10 +2197,13 @@
       };
     });
 
-    // Initialize dampeners ONLY when enabled (never in Level 1)
+    // Initialize dampeners & thermal vents ONLY when enabled on the active chamber
     sim.dampeners = [];
     if (cfg.hasDampeners) {
       createNextDampenerWave();
+    }
+    if (cfg.hasThermalVents) {
+      createThermalVents();
     }
 
     // Seed ember particles up to tier cap
@@ -2142,8 +2213,9 @@
       spawnEmberParticle(true);
     }
 
+    const expectedTheme = cfg.foundryTheme ? 'foundry' : (cfg.galleryTheme ? 'gallery' : 'amphitheater');
     if (renderCache.staticRailCount !== cfg.railCount ||
-        renderCache.staticTheme !== (cfg.galleryTheme ? 'gallery' : 'amphitheater')) {
+        renderCache.staticTheme !== expectedTheme) {
       renderCache.staticDirty = true;
     }
 
@@ -2189,20 +2261,142 @@
     ) || null;
   }
 
+  function configureVentGeometry(vent, cfg) {
+    const x1 = getColX(vent.colStart, cfg.colCount) - 38;
+    const x2 = getColX(vent.colEnd, cfg.colCount) + 38;
+    vent.x = (x1 + x2) * 0.5;
+    vent.w = x2 - x1;
+    const minRail = Math.min(...vent.rails);
+    const maxRail = Math.max(...vent.rails);
+    vent.yTop = getRailY(minRail, cfg.railCount) - 32;
+    vent.yBottom = getRailY(maxRail, cfg.railCount) + 32;
+  }
+
+  function createThermalVents() {
+    const cfg = sim.level;
+    if (!cfg.hasThermalVents) {
+      sim.thermalVents = [];
+      return;
+    }
+    const ventSpecs = [
+      { colStart: 1, colEnd: 2, rails: [0, 1, 2], state: 'WARN', timer: 1.9, duration: 1.9, cycleStep: 0 },
+      { colStart: 5, colEnd: 6, rails: [2, 3, 4], state: 'RECOVER', timer: 2.2, duration: 2.2, cycleStep: 1 }
+    ];
+    sim.thermalVents = ventSpecs.map((spec, idx) => {
+      const vent = {
+        id: idx,
+        colStart: spec.colStart,
+        colEnd: spec.colEnd,
+        rails: spec.rails.slice(),
+        state: spec.state,
+        timer: spec.timer,
+        duration: spec.duration,
+        intensity: spec.state === 'WARN' ? 0.35 : 0,
+        cycleStep: spec.cycleStep,
+        x: 0,
+        w: 0,
+        yTop: 0,
+        yBottom: 0
+      };
+      configureVentGeometry(vent, cfg);
+      return vent;
+    });
+  }
+
+  function advanceVentTarget(vent, cfg) {
+    vent.cycleStep++;
+    const colPatterns = [
+      [1, 2],
+      [3, 4],
+      [5, 6],
+      [7, 8],
+      [2, 3],
+      [6, 7]
+    ];
+    const railPatterns = [
+      [0, 1, 2],
+      [2, 3, 4],
+      [1, 2, 3],
+      [0, 2, 4]
+    ];
+    const cPick = colPatterns[(vent.cycleStep + vent.id * 2) % colPatterns.length];
+    const rPick = railPatterns[(vent.cycleStep + vent.id) % railPatterns.length];
+    vent.colStart = Math.max(0, Math.min(cfg.colCount - 2, cPick[0]));
+    vent.colEnd = Math.min(cfg.colCount - 1, cPick[1]);
+    vent.rails = rPick.filter((r) => r >= 0 && r < cfg.railCount);
+    if (vent.rails.length === 0) vent.rails = [0];
+    configureVentGeometry(vent, cfg);
+  }
+
+  function updateThermalVents(dt) {
+    const cfg = sim.level;
+    if (!cfg.hasThermalVents || sim.thermalVents.length === 0) return;
+
+    for (const vent of sim.thermalVents) {
+      vent.timer -= dt;
+      if (vent.timer <= 0) {
+        if (vent.state === 'WARN') {
+          vent.state = 'ACTIVE';
+          vent.duration = 3.2;
+          vent.timer = 3.2;
+          audio.playVentPulse();
+          if (!isReducedMotionEffective()) {
+            const sparks = getVfxLevel() === 0 ? 2 : 5;
+            for (let k = 0; k < sparks; k++) {
+              spawnSpark(
+                vent.x + (Math.random() - 0.5) * vent.w * 0.7,
+                vent.yBottom - 10,
+                '#ffaa44'
+              );
+            }
+          }
+        } else if (vent.state === 'ACTIVE') {
+          vent.state = 'RECOVER';
+          vent.duration = 1.8;
+          vent.timer = 1.8;
+        } else {
+          advanceVentTarget(vent, cfg);
+          vent.state = 'WARN';
+          vent.duration = 2.1;
+          vent.timer = 2.1;
+        }
+      }
+      const targetInt = vent.state === 'ACTIVE' ? 1.0 : (vent.state === 'WARN' ? 0.42 : 0.0);
+      vent.intensity += (targetInt - vent.intensity) * Math.min(1, dt * 8);
+      if (vent.state === 'ACTIVE' && sim.embers.length < getParticleLimits().embers && Math.random() < 0.28) {
+        spawnSpark(vent.x + (Math.random() - 0.5) * vent.w * 0.65, vent.yBottom - Math.random() * (vent.yBottom - vent.yTop), '#ff9438');
+      }
+    }
+  }
+
   function createNextDampenerWave() {
     const cfg = sim.level;
     if (!cfg.hasDampeners) return;
 
+    const alternating = Boolean(cfg.dampenerAlternatingLanes);
     const staggered = Boolean(cfg.dampenerStaggered);
-    const count = staggered
-      ? (Math.random() < 0.55 ? 4 : 3)
-      : (2 + (Math.random() < 0.45 ? 1 : 0));
+    const count = alternating
+      ? 4
+      : staggered
+        ? (Math.random() < 0.55 ? 4 : 3)
+        : (2 + (Math.random() < 0.45 ? 1 : 0));
     const wave = [];
     let attempts = 0;
 
-    while (wave.length < count && attempts < 70) {
+    while (wave.length < count && attempts < 80) {
       attempts++;
-      const rail = Math.floor(Math.random() * cfg.railCount);
+      let rail;
+      let group;
+      if (alternating) {
+        // Alternate strictly between Even rails (0,2,4 -> Lane 0) and Odd rails (1,3 -> Lane 1)
+        const targetParity = wave.length % 2;
+        const laneRails = targetParity === 0 ? [0, 2, 4] : [1, 3];
+        rail = laneRails[Math.floor(Math.random() * laneRails.length)] % cfg.railCount;
+        group = targetParity;
+      } else {
+        rail = Math.floor(Math.random() * cfg.railCount);
+        group = staggered ? (wave.length % 2) : 0;
+      }
       const colStart = Math.floor(Math.random() * (cfg.colCount - 1));
       // Prevent overlapping or adjacent dampeners on the same rail
       const overlaps = wave.some((w) => w.rail === rail && Math.abs(w.colStart - colStart) <= 1);
@@ -2210,7 +2404,6 @@
 
       const x1 = getColX(colStart, cfg.colCount) - 34;
       const x2 = getColX(colStart + 1, cfg.colCount) + 34;
-      const group = staggered ? (wave.length % 2) : 0;
       wave.push({
         rail,
         colStart,
@@ -2390,7 +2583,12 @@
     saveStatsStore();
     updateAnalyticsUI();
     setGameState(STATES.PLAYING);
-    sim.levelBannerTimer = isReducedMotionEffective() ? 0 : 1.6;
+    sim.levelBannerTimer = isReducedMotionEffective() ? 0 : (sim.level.foundryTheme ? 2.2 : 1.6);
+    if (sim.level.foundryTheme && !isReducedMotionEffective()) {
+      for (let i = 0; i < 8; i++) {
+        spawnSpark(STAGE.left + 80 + i * 115, STAGE.top + (i % 2) * 260, i % 2 === 0 ? '#ffd166' : '#ff7b29');
+      }
+    }
     sim.cameraZoom = 1;
     announce(`Level ${sim.level.code} ${sim.level.name} started. Target ${sim.level.energyTarget} TH.`);
     audio.playMarimba(0, sim.level.railCount, 0.12, 0);
@@ -2640,17 +2838,19 @@
     const anyShort = shortedLabels.length > 0;
 
     let anyDampened = false;
+    let anyVented = false;
     let harvestingCount = 0;
     let chipKey = '';
     for (let i = 0; i < sim.nodes.length; i++) {
       const n = sim.nodes[i];
       if (n.dampened) anyDampened = true;
+      if (n.vented) anyVented = true;
       if (n.harvestRate > 0) harvestingCount++;
-      chipKey += `${n.id}:${n.polarity}:${n.rail}:${n.col}:${n.energy.toFixed(1)}:${n.shorted ? 1 : 0}:${n.dampened ? 1 : 0}|`;
+      chipKey += `${n.id}:${n.polarity}:${n.rail}:${n.col}:${n.energy.toFixed(1)}:${n.shorted ? 1 : 0}:${n.dampened ? 1 : 0}:${n.vented ? 1 : 0}|`;
     }
 
     const rateDisplay = Math.max(0, safeFinite(sim.networkHarvestRate, 0));
-    const hudKey = `${energyPct.toFixed(1)}|${stabilityPct.toFixed(1)}|${emberPct.toFixed(1)}|${rateDisplay.toFixed(1)}|${sim.selectedNodeId}|${anyShort ? shortedLabels.join(',') : ''}|${anyDampened}|${synergyCount}|${harvestingCount}|${chipKey}`;
+    const hudKey = `${energyPct.toFixed(1)}|${stabilityPct.toFixed(1)}|${emberPct.toFixed(1)}|${rateDisplay.toFixed(1)}|${sim.selectedNodeId}|${anyShort ? shortedLabels.join(',') : ''}|${anyDampened}|${anyVented}|${synergyCount}|${harvestingCount}|${chipKey}`;
     if (hudKey === sim.lastHudKey) return;
     sim.lastHudKey = hudKey;
 
@@ -2695,6 +2895,10 @@
         dom.networkStatus.textContent = 'NETWORK: DAMPENED';
         dom.networkStatus.classList.add('danger');
         dom.networkStatus.title = 'Acoustic dampener clamp muting node transfer — reposition node';
+      } else if (anyVented && harvestingCount === 0) {
+        dom.networkStatus.textContent = 'NETWORK: VENT SURGE';
+        dom.networkStatus.classList.add('danger');
+        dom.networkStatus.title = 'Thermal vent reducing harvest efficiency in affected columns — reposition nodes';
       } else if (synergyCount > 0) {
         dom.networkStatus.textContent = harvestingCount > 0
           ? (rateDisplay > 0.05
@@ -2740,7 +2944,9 @@
         ? ' SHORT'
         : node.dampened
           ? ' MUTE'
-          : '';
+          : node.vented
+            ? ' VENT'
+            : '';
       node._chipMeta.textContent = `R${node.rail + 1}·P${node.col + 1} ${node.energy.toFixed(1)}TH${statusTag}`;
       setAriaAttr(
         node._chipEl,
@@ -3189,7 +3395,12 @@
       spawnEmberParticle(false);
     }
 
-    // 2. Update Off-Beat Acoustic Dampeners (Level 2 uniform or Level 3 staggered)
+    // 1b. Update Thermal Vent Pulses (Level 04+ hazard zones)
+    if (cfg.hasThermalVents) {
+      updateThermalVents(dt);
+    }
+
+    // 2. Update Off-Beat Acoustic Dampeners (Level 2 uniform, Level 3 staggered, Level 4 alternating lanes)
     if (cfg.hasDampeners && cfg.dampenerBpm > 0) {
       const beatDuration = 60 / cfg.dampenerBpm;
       const cycleDuration = beatDuration * 4;
@@ -3202,10 +3413,11 @@
       sim.dampenerCycleNorm = norm;
       sim.dampenerBeatPhase = (sim.dampenerClock % beatDuration) / beatDuration;
 
+      const isDualGroup = Boolean(cfg.dampenerStaggered || cfg.dampenerAlternatingLanes);
       const currentBeat = Math.min(3, Math.floor(norm * 4));
       if (currentBeat !== sim.dampenerLastBeat) {
         sim.dampenerLastBeat = currentBeat;
-        const tickCutoff = cfg.dampenerStaggered ? 0.62 : 0.48;
+        const tickCutoff = isDualGroup ? 0.66 : 0.48;
         if (norm < tickCutoff) {
           audio.playDampenerTick(currentBeat);
         }
@@ -3215,11 +3427,16 @@
       const jawOpenLerp = 1 - Math.exp(-8 * dt);
       const burstPerNode = isReducedMotionEffective() ? 2 : (getVfxLevel() === 0 ? 2 : 6);
 
-      if (cfg.dampenerStaggered) {
-        const groupPhases = [
-          norm < 0.38 ? 'TELEGRAPH' : (norm < 0.70 ? 'CLAMPED' : 'RELEASE'),
-          norm < 0.22 ? 'RELEASE' : (norm < 0.62 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
-        ];
+      if (isDualGroup) {
+        const groupPhases = cfg.dampenerAlternatingLanes
+          ? [
+              norm < 0.38 ? 'TELEGRAPH' : (norm < 0.68 ? 'CLAMPED' : 'RELEASE'),
+              norm < 0.28 ? 'RELEASE' : (norm < 0.66 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
+            ]
+          : [
+              norm < 0.38 ? 'TELEGRAPH' : (norm < 0.70 ? 'CLAMPED' : 'RELEASE'),
+              norm < 0.22 ? 'RELEASE' : (norm < 0.62 ? 'TELEGRAPH' : (norm < 0.94 ? 'CLAMPED' : 'RELEASE'))
+            ];
 
         for (let g = 0; g < 2; g++) {
           const gPhase = groupPhases[g];
@@ -3334,9 +3551,24 @@
       }
       node.shorted = false;
       node.dampened = false;
+      node.vented = false;
+      node.ventFactor = 1.0;
       node.inPlume = false;
       node.activeHearth = null;
       node.harvestRate = 0;
+
+      if (cfg.hasThermalVents && sim.draggingNodeId !== node.id) {
+        for (let vi = 0; vi < sim.thermalVents.length; vi++) {
+          const v = sim.thermalVents[vi];
+          if (v.state === 'ACTIVE' &&
+              node.col >= v.colStart && node.col <= v.colEnd &&
+              v.rails.indexOf(node.rail) !== -1) {
+            node.vented = true;
+            node.ventFactor = 0.32;
+            break;
+          }
+        }
+      }
 
       // Detect heat interaction with nearest active cooling ember source
       let bestOverlap = 0;
@@ -3414,7 +3646,8 @@
           : 0.75;
         const mult = railObj.synergy ? Math.max(1, safeFinite(cfg.synergyMultiplier, 1.45)) : 1.0;
         const tempFactor = Math.max(0.35, (node.temperature - AMBIENT_TEMP_C) / (MAX_NODE_TEMP_C - AMBIENT_TEMP_C));
-        const desiredRate = Math.max(0, safeFinite(cfg.baseHarvestRate, 4) * gradientBoost * mult * (0.45 + 0.55 * tempFactor));
+        const ventMult = Number.isFinite(node.ventFactor) ? node.ventFactor : 1.0;
+        const desiredRate = Math.max(0, safeFinite(cfg.baseHarvestRate, 4) * gradientBoost * mult * (0.45 + 0.55 * tempFactor) * ventMult);
 
         const wanted = desiredRate * dt;
         const availHeat = Math.max(0, safeFinite(node.activeHearth.availableHeat, 0));
@@ -3715,19 +3948,45 @@
   function drawStaticArchitecture(targetCtx, railCount, themeKey = 'amphitheater') {
     targetCtx.save();
     const isGallery = themeKey === 'gallery';
+    const isFoundry = themeKey === 'foundry';
 
     // Recessed acoustic vault coffer arches & perspective pilasters in background
     const pilasterXs = [58, 1228];
     for (const px of pilasterXs) {
       const pGrad = targetCtx.createLinearGradient(px - 22, 0, px + 22, 0);
-      pGrad.addColorStop(0, isGallery ? '#180e16' : '#140c0a');
-      pGrad.addColorStop(0.5, isGallery ? '#3a2229' : '#2b1a13');
-      pGrad.addColorStop(1, isGallery ? '#140a12' : '#100908');
+      pGrad.addColorStop(0, isFoundry ? '#160b09' : (isGallery ? '#180e16' : '#140c0a'));
+      pGrad.addColorStop(0.5, isFoundry ? '#472517' : (isGallery ? '#3a2229' : '#2b1a13'));
+      pGrad.addColorStop(1, isFoundry ? '#120807' : (isGallery ? '#140a12' : '#100908'));
       targetCtx.fillStyle = pGrad;
       targetCtx.fillRect(px - 20, 62, 40, STAGE.hearthY - 68);
-      targetCtx.strokeStyle = isGallery ? 'rgba(235, 168, 108, 0.28)' : 'rgba(205, 133, 63, 0.16)';
+      targetCtx.strokeStyle = isFoundry ? 'rgba(255, 168, 86, 0.32)' : (isGallery ? 'rgba(235, 168, 108, 0.28)' : 'rgba(205, 133, 63, 0.16)');
       targetCtx.lineWidth = 1;
       targetCtx.strokeRect(px - 20, 62, 40, STAGE.hearthY - 68);
+    }
+
+    // Resonance Storm Foundry: riveted storm-forge trusses, vertical vent flues & glowing crucible grates
+    if (isFoundry) {
+      targetCtx.strokeStyle = 'rgba(255, 152, 64, 0.18)';
+      targetCtx.lineWidth = 2;
+      for (const flueX of [240, 480, 720, 930]) {
+        targetCtx.fillStyle = 'rgba(38, 18, 14, 0.42)';
+        targetCtx.fillRect(flueX - 18, 56, 36, STAGE.hearthY - 62);
+        targetCtx.strokeRect(flueX - 18, 56, 36, STAGE.hearthY - 62);
+        // Cross-braced steel-bronze foundry lattice inside flue shaft
+        targetCtx.beginPath();
+        for (let ty = 90; ty < STAGE.hearthY - 80; ty += 76) {
+          targetCtx.moveTo(flueX - 16, ty);
+          targetCtx.lineTo(flueX + 16, ty + 48);
+          targetCtx.moveTo(flueX + 16, ty);
+          targetCtx.lineTo(flueX - 16, ty + 48);
+        }
+        targetCtx.stroke();
+      }
+      // Industrial storm girder framing upper vault
+      targetCtx.fillStyle = 'rgba(52, 26, 16, 0.48)';
+      targetCtx.fillRect(78, 92, 1110, 14);
+      targetCtx.strokeStyle = 'rgba(255, 178, 86, 0.30)';
+      targetCtx.strokeRect(78, 92, 1110, 14);
     }
 
     // Harmonic Ember Gallery: twin vaulted gallery colonnade arches & sculpted bronze harmonic finials
@@ -4058,6 +4317,7 @@
     }
 
     renderAmphitheaterArchitecture();
+    renderThermalVents();
     renderEmberHearthsAndPlumes();
     renderMarimbaResonatorPipes();
     renderMetallicRails();
@@ -4077,11 +4337,18 @@
   function renderAmphitheaterArchitecture() {
     ensureOrbSprites();
     const railCount = sim.level.railCount;
-    const themeKey = sim.level.galleryTheme ? 'gallery' : 'amphitheater';
+    const themeKey = sim.level.foundryTheme ? 'foundry' : (sim.level.galleryTheme ? 'gallery' : 'amphitheater');
     if (ensureStaticLayer(sim.view.dpr, railCount, themeKey) && renderCache.staticCanvas) {
       ctx.drawImage(renderCache.staticCanvas, 0, 0, WORLD_W, WORLD_H);
     } else {
       drawStaticArchitecture(ctx, railCount, themeKey);
+    }
+
+    // Bronze storm dynamic ambient pulse inside Resonance Storm Foundry
+    if (sim.level.foundryTheme && getVfxLevel() >= 1 && !isReducedMotionEffective()) {
+      const stormFlicker = 0.05 + 0.045 * Math.sin(sim.time * 5.2) * Math.cos(sim.time * 2.1);
+      ctx.fillStyle = `rgba(255, 128, 42, ${Math.max(0.01, stormFlicker * getAnimScale())})`;
+      ctx.fillRect(STAGE.left - 16, STAGE.top - 26, STAGE.right - STAGE.left + 32, 10);
     }
 
     const topBound = railCount === 1 ? getRailY(0, 1) - 64 : STAGE.top - 30;
@@ -4919,7 +5186,7 @@
 
         // Node Telemetry Pill (Temperature State & Harvested Energy Value)
         // Flip below Rail 1 nodes if placing above would collide with the node-strip / top HUD
-        if (sim.level.railCount === 1 || isSelected || isHovered || node.inPlume || node.shorted || node.dampened) {
+        if (sim.level.railCount === 1 || isSelected || isHovered || node.inPlume || node.shorted || node.dampened || node.vented) {
           const pillW = 124;
           const pillH = 28;
           const pillX = Math.max(STAGE.left - 14, Math.min(STAGE.right - pillW + 14, node.x - pillW * 0.5));
@@ -4932,11 +5199,13 @@
             ? 'rgba(255, 92, 74, 0.95)'
             : node.dampened
               ? 'rgba(196, 140, 255, 0.95)'
-              : isSelected
-                ? 'rgba(255, 224, 130, 0.95)'
-                : settingsStore.highContrast
-                  ? 'rgba(255, 209, 102, 0.72)'
-                  : 'rgba(205, 133, 63, 0.42)';
+              : node.vented
+                ? 'rgba(255, 162, 68, 0.95)'
+                : isSelected
+                  ? 'rgba(255, 224, 130, 0.95)'
+                  : settingsStore.highContrast
+                    ? 'rgba(255, 209, 102, 0.72)'
+                    : 'rgba(205, 133, 63, 0.42)';
           ctx.lineWidth = settingsStore.highContrast ? 1.6 : 1;
           roundRect(ctx, pillX, pillY, pillW, pillH, 6);
           ctx.fill();
@@ -4950,6 +5219,9 @@
           } else if (node.dampened) {
             ctx.fillStyle = '#d7a8ff';
             ctx.fillText('DAMPENED · MUTED', pillCenterX, pillY + 9);
+          } else if (node.vented) {
+            ctx.fillStyle = '#ffb56b';
+            ctx.fillText('VENT · 32% HARVEST', pillCenterX, pillY + 9);
           } else {
             const trendGlyph = node.tempTrend > 0 ? ' ▲' : node.tempTrend < 0 ? ' ▼' : '';
             ctx.fillStyle = tempNorm > 0.6 ? '#ff9654' : tempNorm > 0.2 ? '#ffd166' : '#8fd8e8';
@@ -5011,11 +5283,84 @@
     ctx.restore();
   }
 
+  function renderThermalVents() {
+    if (!sim.level.hasThermalVents || sim.state === STATES.MENU || sim.thermalVents.length === 0) return;
+
+    ctx.save();
+    for (const v of sim.thermalVents) {
+      if (v.state === 'RECOVER' && v.intensity < 0.03) continue;
+      const vx = v.x - v.w * 0.5;
+      const vh = v.yBottom - v.yTop;
+
+      if (v.state === 'WARN') {
+        const blink = isReducedMotionEffective() ? 0.5 : (0.4 + 0.4 * Math.sin(sim.time * 16));
+        const warnRatio = 1 - Math.max(0, Math.min(1, v.timer / Math.max(0.1, v.duration)));
+        ctx.fillStyle = `rgba(255, 148, 42, ${0.11 * blink})`;
+        roundRect(ctx, vx, v.yTop, v.w, vh, 10);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(255, 186, 82, ${0.42 + 0.38 * blink})`;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([7, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = 'rgba(20, 12, 10, 0.9)';
+        roundRect(ctx, v.x - 52, v.yBottom - 18, 104, 16, 4);
+        ctx.fill();
+        ctx.fillStyle = '#ffcf7a';
+        ctx.font = '700 9px Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`VENT WARN · ${Math.round(warnRatio * 100)}%`, v.x, v.yBottom - 7);
+      } else {
+        const alpha = v.state === 'ACTIVE' ? (0.24 + 0.08 * Math.sin(sim.time * 12 + v.id)) : (0.2 * v.intensity);
+        const ventGrad = ctx.createLinearGradient(v.x, v.yBottom, v.x, v.yTop);
+        ventGrad.addColorStop(0, `rgba(255, 110, 28, ${alpha * 1.15})`);
+        ventGrad.addColorStop(0.55, `rgba(255, 162, 54, ${alpha * 0.78})`);
+        ventGrad.addColorStop(1, 'rgba(255, 210, 120, 0.04)');
+        ctx.fillStyle = ventGrad;
+        roundRect(ctx, vx, v.yTop, v.w, vh, 10);
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(255, 152, 52, ${v.state === 'ACTIVE' ? 0.78 : 0.35 * v.intensity})`;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Moving thermal distortion bands inside active vent column
+        if (!isReducedMotionEffective() && v.state === 'ACTIVE') {
+          ctx.strokeStyle = 'rgba(255, 224, 155, 0.28)';
+          ctx.lineWidth = 1.2;
+          for (let b = 0; b < 3; b++) {
+            const p = ((sim.time * 0.9 + b / 3 + v.id * 0.2) % 1);
+            const by = v.yBottom - p * vh;
+            const waveX = Math.sin(sim.time * 6 + b * 2) * 5;
+            ctx.beginPath();
+            ctx.moveTo(vx + 10 + waveX, by);
+            ctx.lineTo(vx + v.w - 10 + waveX, by);
+            ctx.stroke();
+          }
+        }
+
+        if (v.state === 'ACTIVE') {
+          ctx.fillStyle = 'rgba(40, 18, 10, 0.92)';
+          roundRect(ctx, v.x - 56, v.yTop + 4, 112, 16, 4);
+          ctx.fill();
+          ctx.fillStyle = '#ffe09c';
+          ctx.font = '700 9px Consolas, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('THERMAL VENT · -68%', v.x, v.yTop + 15);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   function renderDampeners() {
     if (!sim.level.hasDampeners || sim.state === STATES.MENU) return;
 
     const norm = sim.dampenerCycleNorm;
     const isStaggered = Boolean(sim.level.dampenerStaggered);
+    const isAlternating = Boolean(sim.level.dampenerAlternatingLanes);
+    const isDual = isStaggered || isAlternating;
 
     ctx.save();
     for (const d of sim.dampeners) {
@@ -5023,9 +5368,11 @@
       const x = d.x - halfW;
       const y = d.y;
       const grp = d.group === 1 ? 1 : 0;
-      const telegraphProgress = !isStaggered
+      const telegraphProgress = !isDual
         ? Math.min(1, norm / 0.48)
-        : (grp === 0 ? Math.min(1, norm / 0.38) : Math.max(0, Math.min(1, (norm - 0.22) / 0.40)));
+        : isAlternating
+          ? (grp === 0 ? Math.min(1, norm / 0.38) : Math.max(0, Math.min(1, (norm - 0.28) / 0.38)))
+          : (grp === 0 ? Math.min(1, norm / 0.38) : Math.max(0, Math.min(1, (norm - 0.22) / 0.40)));
 
       if (d.state === 'TELEGRAPH') {
         const blink = isReducedMotionEffective() ? 0.45 : (0.35 + 0.35 * Math.sin(sim.time * 18));
@@ -5061,11 +5408,12 @@
         roundRect(ctx, x + 8, y - 28, (d.w - 16) * telegraphProgress, 5, 2);
         ctx.fill();
 
-        if (isStaggered) {
+        if (isAlternating || isStaggered) {
           ctx.fillStyle = grp === 1 ? '#e2c2ff' : '#ffd199';
           ctx.font = '700 9px Consolas, monospace';
           ctx.textAlign = 'left';
-          ctx.fillText(grp === 1 ? 'WARN B' : 'WARN A', x + 10, y - 10);
+          const tag = isAlternating ? (grp === 1 ? 'LANE ODD' : 'LANE EVEN') : (grp === 1 ? 'WARN B' : 'WARN A');
+          ctx.fillText(tag, x + 10, y - 10);
         }
 
         // Highlight any node currently threatened by this incoming dampener
@@ -5398,6 +5746,7 @@
     const norm = sim.dampenerCycleNorm;
     const activeClamp = sim.dampeners.some((d) => d.state === 'CLAMPED');
     const isStaggered = Boolean(sim.level.dampenerStaggered);
+    const isAlternating = Boolean(sim.level.dampenerAlternatingLanes);
 
     const boxX = 758;
     const boxY = 104;
@@ -5419,15 +5768,23 @@
     ctx.fillStyle = activeClamp ? '#ff9d87' : '#ffd166';
     const boxLabel = activeClamp
       ? 'DAMPENER: CLAMPED!'
-      : (isStaggered ? 'STAGGER 84 BPM:' : 'OFF-BEAT TIMING:');
+      : isAlternating
+        ? 'ALT 92 BPM:'
+        : (isStaggered ? 'STAGGER 84 BPM:' : 'OFF-BEAT TIMING:');
     ctx.fillText(boxLabel, boxX + 10, boxY + 17);
 
-    // 4-beat measure track with off-beat / staggered strike zone highlight
+    // 4-beat measure track with off-beat / staggered / alternating strike zone highlight
     const trackX = boxX + 132;
     const trackW = 126;
     const trackY = boxY + 17;
 
-    if (isStaggered) {
+    if (isAlternating) {
+      // Even lane strike (0.38..0.68) & Odd lane strike (0.66..0.94)
+      ctx.fillStyle = 'rgba(255, 124, 62, 0.30)';
+      ctx.fillRect(trackX + trackW * 0.38, trackY - 6, trackW * 0.30, 6);
+      ctx.fillStyle = 'rgba(184, 112, 255, 0.34)';
+      ctx.fillRect(trackX + trackW * 0.66, trackY, trackW * 0.28, 6);
+    } else if (isStaggered) {
       // Group A strike window (0.38..0.70) & Staggered Group B window (0.62..0.94)
       ctx.fillStyle = 'rgba(255, 92, 74, 0.28)';
       ctx.fillRect(trackX + trackW * 0.38, trackY - 6, trackW * 0.32, 6);
@@ -5457,11 +5814,11 @@
     }
 
     // Clamp onset marker(s)
-    const strikeX = trackX + trackW * (isStaggered ? 0.38 : 0.48);
+    const strikeX = trackX + trackW * ((isStaggered || isAlternating) ? 0.38 : 0.48);
     ctx.fillStyle = activeClamp ? '#ff6b57' : '#ff9852';
     ctx.fillRect(strikeX - 1.5, trackY - 7, 3, 14);
-    if (isStaggered) {
-      const strikeBX = trackX + trackW * 0.62;
+    if (isStaggered || isAlternating) {
+      const strikeBX = trackX + trackW * (isAlternating ? 0.66 : 0.62);
       ctx.fillStyle = activeClamp ? '#d7a8ff' : '#b876ff';
       ctx.fillRect(strikeBX - 1.5, trackY - 7, 3, 14);
     }
@@ -5477,34 +5834,47 @@
   }
 
   function renderCinematicOverlay() {
-    // 1. Short, non-blocking Level-Start Transition Ribbon
+    // 1. Short, non-blocking Level-Start Transition Ribbon (distinct Storm Ignition banner on Level 04)
     if (sim.state === STATES.PLAYING && sim.levelBannerTimer > 0) {
-      const fadeIn = Math.min(1, (1.6 - sim.levelBannerTimer) / 0.25);
+      const totalDur = sim.level.foundryTheme ? 2.2 : 1.6;
+      const fadeIn = Math.min(1, (totalDur - sim.levelBannerTimer) / 0.25);
       const fadeOut = Math.min(1, sim.levelBannerTimer / 0.4);
       const alpha = Math.max(0, Math.min(1, Math.min(fadeIn, fadeOut)));
       if (alpha > 0.02) {
         ctx.save();
         ctx.globalAlpha = alpha;
-        const bw = 540;
-        const bh = 38;
+        const isFoundry = Boolean(sim.level.foundryTheme);
+        const bw = isFoundry ? 600 : 540;
+        const bh = isFoundry ? 52 : 38;
         const bx = (WORLD_W - bw) * 0.5;
-        const by = WORLD_H - 94;
-        ctx.fillStyle = 'rgba(18, 12, 14, 0.9)';
-        ctx.strokeStyle = 'rgba(255, 209, 102, 0.72)';
-        ctx.lineWidth = 1.5;
+        const by = isFoundry ? WORLD_H - 106 : WORLD_H - 94;
+        ctx.fillStyle = isFoundry ? 'rgba(26, 12, 10, 0.94)' : 'rgba(18, 12, 14, 0.9)';
+        ctx.strokeStyle = isFoundry ? 'rgba(255, 168, 72, 0.88)' : 'rgba(255, 209, 102, 0.72)';
+        ctx.lineWidth = isFoundry ? 2 : 1.5;
         roundRect(ctx, bx, by, bw, bh, 10);
         ctx.fill();
         ctx.stroke();
 
+        if (isFoundry) {
+          const sweepProg = Math.min(1, (totalDur - sim.levelBannerTimer) / totalDur);
+          ctx.fillStyle = 'rgba(255, 152, 54, 0.65)';
+          ctx.fillRect(bx + 12, by + bh - 5, (bw - 24) * sweepProg, 2.5);
+        }
+
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#ffd166';
+        ctx.fillStyle = isFoundry ? '#ffe28c' : '#ffd166';
         ctx.font = '700 12px Consolas, monospace';
         ctx.fillText(
           `CHAMBER ${sim.level.code} · ${sim.level.name.toUpperCase()} — GOAL ${sim.level.energyTarget} TH`,
           WORLD_W * 0.5,
-          by + bh * 0.5
+          isFoundry ? by + 18 : by + bh * 0.5
         );
+        if (isFoundry) {
+          ctx.fillStyle = '#ffb470';
+          ctx.font = '700 10px Consolas, monospace';
+          ctx.fillText('STORM IGNITION · 92 BPM ALTERNATING LANES · THERMAL VENTS ACTIVE', WORLD_W * 0.5, by + 35);
+        }
         ctx.restore();
       }
     }
